@@ -158,7 +158,7 @@ article h1 .title-end { display: inline-block; max-width: 100% }
 
 .p { text-align: justify }
 .last-word { hyphenate-limit-chars: 6 2 4 }
-.flow > .p + .p, .flow > .bold + .p { text-indent: 13pt }
+.flow > .p + .p, .flow > .bold + .p, .flow > h3 + .italic-start { text-indent: 13pt }
 /* Recommendations: give each address a line, keeping any comma with its URL. */
 .flow:has(> .reference:first-child) > .p { text-indent: 0; margin-top: 1.5pt }
 .flow:has(> .reference:first-child) .url { letter-spacing: -.13pt }

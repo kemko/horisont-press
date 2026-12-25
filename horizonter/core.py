@@ -298,11 +298,17 @@ def listings(blocks):
         yield Block("advert", children=group)
 
 
-def space_after_italics(blocks):
-    """Separate a passage of consecutive italic paragraphs from the following prose."""
+def italic_passages(blocks):
+    """Mark the start of a run of italic paragraphs and separate it from later prose."""
+
+    def italic(block):
+        return block.kind == "p" and all(r.italic for r in block.runs if r.text.strip())
+
     count = 0
-    for block in blocks:
-        if block.kind == "p" and all(r.italic for r in block.runs if r.text.strip()):
+    for i, block in enumerate(blocks):
+        if italic(block):
+            if not count and i + 1 < len(blocks) and italic(blocks[i + 1]):
+                block = replace(block, starts_italic_passage=True)
             count += 1
         else:
             if count >= 2 and block.kind == "p":
@@ -341,7 +347,7 @@ def parse_article(article, data, *, correction=None):
         article.blocks = group_blocks(blocks)
         if correction:
             correction(article)
-        article.blocks = list(space_after_italics(article.blocks))
+        article.blocks = list(italic_passages(article.blocks))
     if not article.blocks:
         raise ValueError(f"No readable content at {article.url}")
     # Fail closed on markup changes instead of quietly losing a caption, ad or tail.

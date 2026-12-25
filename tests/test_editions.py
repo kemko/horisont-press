@@ -140,6 +140,21 @@ class Proof(unittest.TestCase):
         self.assertEqual(sum(r.red and r.bold for b in stamps for r in b.runs), 2)
         self.assertEqual([b.kind for b in articles[-1].blocks], ["p", "rule", "figure"])
 
+    def test_italic_passages_after_subheadings(self):
+        import pymupdf as fitz
+
+        with fitz.open(ROOT / "pdf/horizont-86.pdf") as doc:
+            for title, opening in (
+                ("Я пишу натюрморт", "Земля."),
+                ("Я танцую эскиз", "Ветрено."),
+                ("Я играю этюд", "Скрипка в голове"),
+            ):
+                page = next(p for p in doc if p.search_for(title))
+                (heading,) = page.search_for(title)
+                first, last = page.search_for(opening)
+                self.assertAlmostEqual(first.x0 - heading.x0, 13, delta=0.1)
+                self.assertAlmostEqual(first.x0, last.x0, delta=0.1)
+
     def test_printed_banners(self):
         import pymupdf as fitz
 

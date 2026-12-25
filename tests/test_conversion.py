@@ -142,6 +142,7 @@ class Conversion(unittest.TestCase):
         self.assertEqual(
             [b.text for b in self.story.blocks], ["А", "Б", "В", "Г", "", "Д", "Е", "Ж", "", "З"]
         )
+        self.assertEqual([b.text for b in self.story.blocks if b.starts_italic_passage], ["В", "Е"])
 
     def test_linked_image_and_inline_color(self):
         parse_article(
