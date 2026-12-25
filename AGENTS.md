@@ -36,6 +36,6 @@ Use `unittest` and name test methods `test_*` in `tests/test_*.py`. Add a focuse
 
 ## Commits and Pull Requests
 
-The two existing commits use short, plain subjects. Prefer an imperative summary such as `Keep paired illustrations with their caption`.
+Commit each completed logical code change separately, together with its tests and related documentation. Use a short, imperative subject such as `Keep paired illustrations with their caption`.
 
 In pull requests, describe the behavior change, link related issues, and list checks run. For layout changes, include before-and-after screenshots labeled by issue and article so reviewers can compare across page breaks.
