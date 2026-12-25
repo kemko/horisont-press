@@ -114,7 +114,7 @@ class Markup:
             result = f"<a{cls} href={quoteattr(href)}>{result}</a>"
         return result
 
-    def block(self, block: Block) -> str:
+    def block(self, block: Block, *, end_anchor: str = "") -> str:
         match block.kind:
             case "space":
                 return '<div class="space" aria-hidden="true"></div>'
@@ -134,6 +134,8 @@ class Markup:
                 body = self.inline(
                     block.runs, verse=block.kind == "verse", paragraph=block.kind == "p"
                 )
+                if end_anchor:
+                    body += f'<span class="paragraph-end" id="{end_anchor}"></span>'
                 classes = block.kind
                 if block.kind == "p" and block.runs:
                     # Reading lists open with the URL, bibliographies close with it.
@@ -144,9 +146,9 @@ class Markup:
     def _figure(self, block: Block, anchor: str = "") -> str:
         style = "pair" if len(block.images) > 1 else "single"
         figure_id = f' id="{anchor}"' if anchor else ""
-        image_id = f' id="{anchor}-img"' if anchor else ""
         pictures = []
-        for src in block.images:
+        for i, src in enumerate(block.images):
+            image_id = f' id="{anchor}-img-{i}"' if anchor else ""
             image = self.issue.assets[src]
             picture = (
                 f"<img{image_id} src={quoteattr(image.name)} alt={quoteattr(image.alt[:160])}/>"

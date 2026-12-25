@@ -4,6 +4,7 @@ import os
 import sys
 from dataclasses import dataclass, replace
 from itertools import groupby, pairwise
+from math import ceil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.sax.saxutils import escape, quoteattr
@@ -22,19 +23,35 @@ class PrintMarkup(Markup):
         self.series = 0
 
     def _body(self, blocks, article):
-        # Only adjacent standalone photos. Ads and shared captions have their own layout.
+        if article.back_matter:
+            return super()._body(blocks, article)
+
         def single(b):
             return b.kind == "figure" and len(b.images) == 1 and not b.image_link
+
+        def shared(b):
+            return b.kind == "figure" and len(b.images) > 1 and b.runs and not b.image_link
 
         parts = []
         for photos, group in groupby(blocks, single):
             run = list(group)
-            if not photos or len(run) == 1 or article.back_matter:
-                parts.append(super()._body(run, article))
+            if photos and len(run) > 1:
+                self.series += 1
+                for i, block in enumerate(run):
+                    parts.append(self._figure(block, f"photo-{self.series}-{i}"))
                 continue
-            self.series += 1
-            for i, block in enumerate(run):
-                parts.append(self._figure(block, f"photo-{self.series}-{i}"))
+
+            # A shared caption moves with all its images. Measure the gap from
+            # the last line of the previous paragraph, even if it spans columns.
+            items = iter(enumerate(run))
+            for i, block in items:
+                if block.kind == "p" and i + 1 < len(run) and shared(run[i + 1]):
+                    _, figure = next(items)
+                    self.series += 1
+                    parts.append(self.block(block, end_anchor=f"photo-{self.series}-0"))
+                    parts.append(self._figure(figure, f"photo-{self.series}-1"))
+                else:
+                    parts.append(self.block(block))
         return "".join(parts)
 
     def verse_line(self, line: str) -> str:
@@ -73,8 +90,9 @@ def document(
     markup = PrintMarkup(issue, targets, wrapped)
     articles = []
     align = "".join(f"#{name} {{ margin-left: auto }}" for name in right_notes)
-    for name, height in (photos or {}).items():
-        align += f"#{name}-img {{ max-height: {height}px }}"
+    for name, heights in (photos or {}).items():
+        for i, height in enumerate(heights):
+            align += f"#{name}-img-{i} {{ max-height: {height}px }}"
     for target, article in markup.entries:
         style = "notices" if article.back_matter else layouts.get(article.url)
         cls = f" class={quoteattr(style)}" if style else ""
@@ -125,19 +143,25 @@ def _page_fractions(issue, proof):
 
 @dataclass
 class _Photo:
+    """A figure or the paragraph-end marker preceding it (no image heights)."""
+
     name: str
-    column: tuple[int, float]
+    column: tuple[int, bool]
     top: float
     bottom: float
-    image_height: float
+    heights: list[float]
 
 
 def _photos(proof):
     for i, page in enumerate(proof.pages):
         for name, (x, top, _, bottom) in page.anchors.items():
-            if name.startswith("photo-") and name + "-img" in page.anchors:
-                image = page.anchors[name + "-img"]
-                yield _Photo(name, (i, x), top, bottom, image[3] - image[1])
+            if name.startswith("photo-") and "-img-" not in name:
+                heights = [
+                    rect[3] - rect[1]
+                    for key, rect in page.anchors.items()
+                    if key.startswith(name + "-img-")
+                ]
+                yield _Photo(name, (i, x > page.width / 2), top, bottom, heights)
 
 
 def _photo_fits(proof):
@@ -155,11 +179,12 @@ def _photo_fits(proof):
             group = left + right
             required = right[-1].bottom - right[0].top + (9 + 2) * pt
             excess = required - (bottom - left[-1].bottom)
-            images = sum(p.image_height for p in group)
-            for reduction in (0.05, 0.10, 0.15, 0.20):
-                if 0 < excess <= images * reduction:
-                    yield {p.name: p.image_height * (1 - reduction) for p in group}
-                    break
+            images = sum(sum(p.heights) for p in group)
+            if 0 < excess <= images * 0.20:
+                # A single fixed block can fit more precisely than a reflowing series.
+                step = 1 if not left[0].heights else 5
+                percent = ceil(100 * excess / images / step) * step
+                yield {p.name: [h * (1 - percent / 100) for h in p.heights] for p in group}
 
 
 def _paginate(issue, render):

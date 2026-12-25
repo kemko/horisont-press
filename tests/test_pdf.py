@@ -236,6 +236,37 @@ class PrintEdition(unittest.TestCase):
                         (previous,) = page.search_for("Перрон")
                         self.assertAlmostEqual(second.y0 - previous.y1, 9, delta=1)
 
+    def test_shared_caption_fits_after_paragraph(self):
+        import pymupdf
+
+        # 19 lines require a small reduction. 25 would require more than 20%.
+        # With 75 lines the paragraph ends in the second column.
+        for lines, right, height in (
+            (16, False, 180),
+            (19, False, 176.4),
+            (25, True, 180),
+            (75, True, 160.2),
+        ):
+            with self.subTest(lines=lines), TemporaryDirectory() as directory:
+                blocks = [
+                    Block("p", [Run("\n".join(["Строка."] * lines))]),
+                    Block("figure", [Run("Общая подпись")], images=["cover", "cover"]),
+                    Block("p", [Run("Путешествие продолжается. " * 140)]),
+                ]
+                story = replace(self.issue.articles[0], blocks=blocks)
+                path = Path(directory) / "pair.pdf"
+                pdf.write(replace(self.issue, articles=[story]), path)
+                with pymupdf.open(path) as doc:
+                    page = doc[3]
+                    first, second = (pymupdf.Rect(i["bbox"]) for i in page.get_image_info())
+                    for rect in (first, second):
+                        self.assertEqual(rect.x0 > page.rect.width / 2, right)
+                        self.assertAlmostEqual(rect.height, height, delta=0.1)
+                    self.assertAlmostEqual(second.y0 - first.y1, 9, delta=0.1)
+                    (caption,) = page.search_for("Общая подпись")
+                    self.assertTrue(second.x0 < caption.x0 < second.x1)
+                    self.assertGreater(caption.y0, second.y1)
+
     def test_large_photos_keep_size_if_they_cannot_fit_together(self):
         import pymupdf
 

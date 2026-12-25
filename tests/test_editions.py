@@ -300,6 +300,18 @@ class Proof(unittest.TestCase):
                 left = [im for im in page.get_image_info() if im["bbox"][0] < page.rect.width / 2]
                 self.assertEqual(len(left), 3, (n, page.number + 1))
 
+    def test_gangnam_pair_fits_below_the_text(self):
+        import pymupdf as fitz
+
+        with fitz.open(ROOT / "pdf/horizont-82.pdf") as doc:
+            page = next(p for p in doc if p.search_for("по-особенному не повезло"))
+            (ending,) = page.search_for("по-особенному не повезло")
+            first, second = (fitz.Rect(i["bbox"]) for i in page.get_image_info())
+            (caption,) = page.search_for("вечером на Гангнам!")
+            self.assertTrue(ending.y1 < first.y0 < first.y1 < second.y0 < second.y1 < caption.y0)
+            for rect in (ending, first, second, caption):
+                self.assertGreater(rect.x0, page.rect.width / 2)
+
     def test_seoul_photos_share_a_column(self):
         import pymupdf as fitz
 
@@ -310,10 +322,12 @@ class Proof(unittest.TestCase):
             page = next(p for p in doc if station in normalized(p.get_text()))
             first, second = (fitz.Rect(i["bbox"]) for i in page.get_image_info())
             self.assertLess(first.y1, second.y0)
-            self.assertLess(max(first.x1, second.x1), page.rect.width / 2)
-            left = normalized(page.get_text(clip=fitz.Rect(0, 51, page.rect.width / 2, 795)))
-            self.assertIn(station, left)
-            self.assertIn(normalized("Зато в кадр наконец попал ребенок"), left)
+            middle = page.rect.width / 2
+            left = 0 if first.x0 < middle else middle
+            self.assertTrue(left <= second.x0 < second.x1 <= left + middle)
+            column = normalized(page.get_text(clip=fitz.Rect(left, 51, left + middle, 795)))
+            self.assertIn(station, column)
+            self.assertIn(normalized("Зато в кадр наконец попал ребенок"), column)
 
     def test_illustrations_keep_their_caption(self):
         import pymupdf as fitz

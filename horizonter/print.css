@@ -220,6 +220,7 @@ hr { border: none; border-top: .6pt solid var(--rule); width: 35%; margin: 9pt a
 .quote + .quote { margin-top: 0; padding-top: 3pt }
 
 /* Illustrations, book notices and newspaper inserts */
+.paragraph-end { display: inline-block; vertical-align: bottom }
 figure, .ad, table { margin: 9pt 0; break-inside: avoid }
 /* Keep the full gap between successive figures. After the last one, let the
    next block supply the gap so only 2pt must fit at the foot of a column. */
