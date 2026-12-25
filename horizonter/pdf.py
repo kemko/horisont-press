@@ -2,7 +2,8 @@
 
 import os
 import sys
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from itertools import groupby, pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.sax.saxutils import escape, quoteattr
@@ -13,17 +14,73 @@ from .model import Issue
 STYLESHEET = Path(__file__).with_name("print.css")
 
 
-def document(issue: Issue, layouts: dict[str, str] | None = None) -> str:
+class PrintMarkup(Markup):
+    def __init__(self, issue, targets, wrapped):
+        super().__init__(issue, targets, "#toc")
+        self.wrapped = wrapped
+        self.line_number = 0
+        self.series = 0
+
+    def _body(self, blocks, article):
+        # Only adjacent standalone photos. Ads and shared captions have their own layout.
+        def single(b):
+            return b.kind == "figure" and len(b.images) == 1 and not b.image_link
+
+        parts = []
+        for photos, group in groupby(blocks, single):
+            run = list(group)
+            if not photos or len(run) == 1 or article.back_matter:
+                parts.append(super()._body(run, article))
+                continue
+            self.series += 1
+            for i, block in enumerate(run):
+                parts.append(self._figure(block, f"photo-{self.series}-{i}"))
+        return "".join(parts)
+
+    def verse_line(self, line: str) -> str:
+        self.line_number += 1
+        name = f"verse-{self.line_number}"
+        cls = ' class="wrapped"' if name in self.wrapped else ""
+        return f'<p id="{name}"{cls}>{line}</p>'
+
+
+def _story(markup, article, story_id):
+    """Move unambiguous numbered endnotes to their calls for print only."""
+    body = markup.article(article)
+    if not article.blocks or article.blocks[-1].kind != "notes":
+        return body
+    notes = article.blocks[-1]
+    text = body.replace(markup.block(notes), "")
+    for note in notes.children[1:]:  # skip the separator
+        number = note.runs[0].text.strip()
+        marker = f"<sup>{number}</sup>"
+        if text.count(marker) != 1:
+            return body
+        key = f"{story_id}-{number}"
+        text = text.replace(
+            marker,
+            f'<sup id="call-{key}">{number}</sup>'
+            f'<span class="footnote" id="note-{key}">{markup.inline(note.runs)}</span>',
+        )
+    return text
+
+
+def document(
+    issue: Issue, layouts: dict[str, str] | None = None, right_notes=(), wrapped=(), photos=None
+) -> str:
     layouts = layouts or {}
     targets = [f"#story-{i}" for i in range(1, len(issue.articles) + 1)]
-    markup = Markup(issue, targets, "#toc")
+    markup = PrintMarkup(issue, targets, wrapped)
     articles = []
+    align = "".join(f"#{name} {{ margin-left: auto }}" for name in right_notes)
+    for name, height in (photos or {}).items():
+        align += f"#{name}-img {{ max-height: {height}px }}"
     for target, article in markup.entries:
         style = "notices" if article.back_matter else layouts.get(article.url)
         cls = f" class={quoteattr(style)}" if style else ""
         articles.append(
             f'<article id="{target[1:]}"{cls} aria-label={quoteattr(article.label)}>'
-            f"{markup.article(article)}</article>"
+            f"{_story(markup, article, target[1:])}</article>"
         )
     return f"""<!doctype html>
 <html lang="ru">
@@ -32,6 +89,7 @@ def document(issue: Issue, layouts: dict[str, str] | None = None) -> str:
 <title>{escape(issue.title)}</title>
 <meta name="author" content="Astra Nova">
 <link rel="stylesheet" href="{STYLESHEET.as_uri()}">
+<style>{align}</style>
 </head>
 <body>
 <div class="cover" aria-label={quoteattr(issue.title)}>
@@ -65,6 +123,45 @@ def _page_fractions(issue, proof):
     return fractions
 
 
+@dataclass
+class _Photo:
+    name: str
+    column: tuple[int, float]
+    top: float
+    bottom: float
+    image_height: float
+
+
+def _photos(proof):
+    for i, page in enumerate(proof.pages):
+        for name, (x, top, _, bottom) in page.anchors.items():
+            if name.startswith("photo-") and name + "-img" in page.anchors:
+                image = page.anchors[name + "-img"]
+                yield _Photo(name, (i, x), top, bottom, image[3] - image[1])
+
+
+def _photo_fits(proof):
+    """Try to close a large gap across one column or page break."""
+    pt = 4 / 3  # WeasyPrint anchors use CSS pixels. Margins match print.css.
+    for _, run in groupby(_photos(proof), lambda p: p.name.rsplit("-", 1)[0]):
+        columns = [list(g) for _, g in groupby(run, lambda p: p.column)]
+        for left, right in pairwise(columns):
+            page = proof.pages[left[0].column[0]]
+            bottom = page.height - 49 * pt
+            if bottom - left[-1].bottom < 0.2 * page.height:
+                continue
+            # Keep both stacks' actual captions and gaps. A new join takes
+            # 9pt and the final figure needs another 2pt below it.
+            group = left + right
+            required = right[-1].bottom - right[0].top + (9 + 2) * pt
+            excess = required - (bottom - left[-1].bottom)
+            images = sum(p.image_height for p in group)
+            for reduction in (0.05, 0.10, 0.15, 0.20):
+                if 0 < excess <= images * reduction:
+                    yield {p.name: p.image_height * (1 - reduction) for p in group}
+                    break
+
+
 def _paginate(issue, render):
     """Proof just the stories with a short final page, then regenerate the full TOC."""
     normal = render(issue, {})
@@ -72,7 +169,9 @@ def _paginate(issue, render):
     candidates = [
         a
         for a in issue.articles
-        if not a.back_matter and len(pages[a.url]) > 1 and pages[a.url][-1] <= 0.20
+        if not a.back_matter
+        and len(pages[a.url]) > 1
+        and (pages[a.url][-1] <= 0.20 or (a.blocks and a.blocks[-1].image_link))
     ]
     layouts = {}
     for style in ("tight", "compact"):
@@ -80,11 +179,53 @@ def _paginate(issue, render):
             break
         trial = replace(issue, articles=candidates)
         proof = render(trial, {a.url: style for a in candidates})
-        for url, sizes in _page_fractions(trial, proof).items():
-            if sizes and len(sizes) < len(pages[url]):
+        # A shorter proof is unusable if a note was pushed onto the next page.
+        displaced = {
+            name.removeprefix("call-").rsplit("-", 1)[0]
+            for page in proof.pages
+            for name in page.anchors
+            if name.startswith("call-") and name.replace("call-", "note-") not in page.anchors
+        }
+        for i, (url, sizes) in enumerate(_page_fractions(trial, proof).items(), 1):
+            if sizes and len(sizes) < len(pages[url]) and f"story-{i}" not in displaced:
                 layouts[url] = style
         candidates = [a for a in candidates if a.url not in layouts]
-    return render(issue, layouts) if layouts else normal
+    # Verse has the same measure and leading in every layout. A single line
+    # is 12.6pt (16.8 CSS pixels), a wrapped one at least twice as high.
+    wrapped = {
+        name
+        for page in normal.pages
+        for name, rect in page.anchors.items()
+        if name.startswith("verse-") and rect[3] - rect[1] > 24
+    }
+    proof = render(issue, layouts, wrapped=wrapped) if layouts or wrapped else normal
+    fits = list(_photo_fits(proof))
+    # Reflow can move a later series. Drop unsuccessful reductions and recheck.
+    photos = {}
+    while fits:
+        trial = {k: v for fit in fits for k, v in fit.items()}
+        candidate = render(issue, layouts, wrapped=wrapped, photos=trial)
+        if len(candidate.pages) > len(proof.pages):
+            break
+        positions = {p.name: p.column for p in _photos(candidate)}
+        kept = [
+            fit
+            for fit in fits
+            if fit.keys() <= positions.keys() and len({positions[k] for k in fit}) == 1
+        ]
+        if kept == fits:
+            proof, photos = candidate, trial
+            break
+        fits = kept
+    # WeasyPrint reserves one footnote area per page. Align each fixed-width
+    # note with its call without changing its line count or pagination.
+    right_notes = [
+        name.replace("call-", "note-")
+        for page in proof.pages
+        for name, rect in page.anchors.items()
+        if name.startswith("call-") and rect[0] > page.width / 2
+    ]
+    return render(issue, layouts, right_notes, wrapped, photos) if right_notes else proof
 
 
 def write(issue: Issue, path: Path) -> None:
@@ -105,8 +246,12 @@ def write(issue: Issue, path: Path) -> None:
         fetcher = URLFetcher(allowed_protocols={"file"}, fail_on_errors=True)
         cache = {}
 
-        def render(edition, layouts):
-            html = HTML(string=document(edition, layouts), base_url=root, url_fetcher=fetcher)
+        def render(edition, layouts, right_notes=(), wrapped=(), photos=None):
+            html = HTML(
+                string=document(edition, layouts, right_notes, wrapped, photos),
+                base_url=root,
+                url_fetcher=fetcher,
+            )
             return html.render(cache=cache)
 
         try:

@@ -59,9 +59,12 @@ class Markup:
             head += f'<p class="summary">{escape(prose(article.summary))}</p>'
         parts = [f"<header>{head}</header>"]
         for insert, blocks in groupby(article.blocks, lambda b: b.kind == "insert"):
-            body = "".join(self.block(b) for b in blocks)
+            body = self._body(blocks, article)
             parts.append(body if insert else f'<div class="flow">{body}</div>')
         return "".join(parts)
+
+    def _body(self, blocks, article):
+        return "".join(self.block(b) for b in blocks)
 
     def _lines(self, runs: list[Run], verse: bool = False, *, paragraph: bool = False) -> list[str]:
         lines = [""]
@@ -77,8 +80,11 @@ class Markup:
     def inline(self, runs: list[Run], verse: bool = False, *, paragraph: bool = False) -> str:
         lines = self._lines(runs, verse, paragraph=paragraph)
         if verse:
-            return "".join(f"<p>{line or '&#160;'}</p>" for line in lines)
+            return "".join(self.verse_line(line or "&#160;") for line in lines)
         return "<br/>".join(lines)
+
+    def verse_line(self, line: str) -> str:
+        return f"<p>{line}</p>"
 
     def _span(self, run: Run, text: str, verse: bool, final: bool) -> str:
         url = run.link and "://" in text
@@ -94,6 +100,8 @@ class Markup:
             start, space, end = result.rpartition(" ")
             if space and end:
                 result = f'{start} <span class="last-word">{end}</span>'
+        if run.red:
+            result = f'<span class="red">{result}</span>'
         if run.bold:
             result = f"<strong>{result}</strong>"
         if run.italic:
@@ -133,15 +141,23 @@ class Markup:
                         classes += " reference"
                 return f'<{tag} class="{classes}">{body}</{tag}>'
 
-    def _figure(self, block: Block) -> str:
+    def _figure(self, block: Block, anchor: str = "") -> str:
         style = "pair" if len(block.images) > 1 else "single"
+        figure_id = f' id="{anchor}"' if anchor else ""
+        image_id = f' id="{anchor}-img"' if anchor else ""
         pictures = []
         for src in block.images:
             image = self.issue.assets[src]
-            pictures.append(f"<img src={quoteattr(image.name)} alt={quoteattr(image.alt[:160])}/>")
+            picture = (
+                f"<img{image_id} src={quoteattr(image.name)} alt={quoteattr(image.alt[:160])}/>"
+            )
+            if block.image_link:
+                href = self.links.get(page_key(block.image_link), block.image_link)
+                picture = f"<a href={quoteattr(href)}>{picture}</a>"
+            pictures.append(picture)
         if block.runs:
             pictures.append(f"<figcaption>{self.inline(block.runs)}</figcaption>")
-        return f'<figure class="{style}">{"".join(pictures)}</figure>'
+        return f'<figure{figure_id} class="{style}">{"".join(pictures)}</figure>'
 
     def _advert(self, block: Block) -> str:
         style = "ad copy" if any(c.text for c in block.children) else "ad"

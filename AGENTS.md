@@ -1,0 +1,41 @@
+# Repository Guidelines
+
+## Project Structure
+
+Horizonter converts a Горизонт issue index into a reflowable EPUB and a two-column A4 PDF. The CLI starts in `horizonter/__main__.py`.
+
+- `download.py` caches source pages and images. `core.py` parses articles into the shared types in `model.py`.
+- `images.py` prepares artwork for both editions. `markup.py` generates shared XHTML.
+- `epub.py` and `pdf.py` package each edition. Edit `epub.css` for reflow and `print.css` for pagination. Both use `fonts.css` and the licensed fonts in `horizonter/fonts/`.
+
+Keep parsing fixes in `core.py` so both editions preserve the source’s reading order, punctuation, and credits.
+
+## Setup and Local Builds
+
+Use Python 3.10 or newer. PDF export requires WeasyPrint’s native dependencies, including Pango (`brew install pango` on macOS). From the repository root, install the package in editable mode with the development tools.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[check]'
+python -m horizonter https://astra-nova.org/issues/horisont/horisont-n-86/
+```
+
+The last command builds both editions under `output/epub/` and `output/pdf/`. Add `--format epub` to skip the PDF engine or `--offline` to reuse a populated `.cache/`. Keep downloads and generated editions out of Git.
+
+## Coding Style
+
+Use four spaces, `snake_case` for functions and variables, and `PascalCase` for classes. Ruff targets Python 3.10 with a 100-character line length. Run `ruff check .` for lint and import checks and `ruff format --check .` for formatting.
+
+## Testing
+
+Use `unittest` and name test methods `test_*` in `tests/test_*.py`. Add a focused regression test for each fix. No numeric coverage threshold is configured.
+
+- Run `python -m unittest discover -s tests -v` for offline synthetic tests.
+- For full regression checks, build both formats for issues 82 and 86 using the URL pattern above. Run `HORIZONTER_PROOF=1 python -m unittest discover -s tests -v`. Inspect differences before changing expected counts.
+
+## Commits and Pull Requests
+
+The two existing commits use short, plain subjects. Prefer an imperative summary such as `Keep paired illustrations with their caption`.
+
+In pull requests, describe the behavior change, link related issues, and list checks run. For layout changes, include before-and-after screenshots labeled by issue and article so reviewers can compare across page breaks.

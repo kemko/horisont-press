@@ -182,15 +182,37 @@ class PrintEdition(unittest.TestCase):
         positions = {word[4]: word[:2] for word in words}
         first, last, following = (positions[w] for w in ("Стихотворная", "отступом", "Другая"))
         self.assertLess(first[1], last[1])
+        self.assertAlmostEqual(
+            next(w[2] for w in words if w[4] == "отступом"), 286 if first[0] < 298 else 547, delta=1
+        )
         self.assertGreater(last[0], first[0] + 10)
         self.assertAlmostEqual(first[0], following[0], delta=1)
+
+    def test_mismatched_notes_stay_at_end(self):
+        note = Block("p", [Run("1", script="sup"), Run(" Пояснение.")])
+        story = replace(
+            self.issue.articles[0],
+            blocks=[
+                Block("p", [Run("Слово"), Run("2", script="sup")]),
+                Block("notes", children=[Block("rule"), note]),
+            ],
+        )
+        html = pdf.document(replace(self.issue, articles=[story]))
+        self.assertIn('<section class="notes">', html)
+        self.assertNotIn('class="footnote"', html)
 
     def test_figure_spacing_at_column_end(self):
         import pymupdf
 
-        # With 16 lines the second caption fits but its full bottom margin
-        # doesn't. One more line must move the whole figure across.
-        for lines, stacked in ((16, True), (17, False)):
+        # 16 lines leave room for both captions at full size. One extra line
+        # needs a 5% reduction. With 21 lines the gap is too small to justify it.
+        # 67 lines put the same pair at the bottom of the right column.
+        for lines, stacked, height in (
+            (16, True, 180),
+            (17, True, 171),
+            (21, False, 180),
+            (67, True, 162),
+        ):
             with self.subTest(lines=lines), TemporaryDirectory() as directory:
                 blocks = [
                     Block("p", [Run("\n".join(["Начало."] * lines))]),
@@ -205,13 +227,37 @@ class PrintEdition(unittest.TestCase):
                     page = doc[3]
                     first, second = (pymupdf.Rect(i["bbox"]) for i in page.get_image_info())
                     self.assertEqual(first.x0 == second.x0, stacked)
-                    self.assertAlmostEqual(second.height, 180, delta=0.1)
+                    self.assertAlmostEqual(first.height, height, delta=0.1)
+                    self.assertAlmostEqual(second.height, height, delta=0.1)
                     (caption,) = page.search_for("Площадь")
                     self.assertTrue(second.x0 < caption.x0 < second.x1)
                     self.assertGreater(caption.y0, second.y1)
                     if stacked:
                         (previous,) = page.search_for("Перрон")
                         self.assertAlmostEqual(second.y0 - previous.y1, 9, delta=1)
+
+    def test_large_photos_keep_size_if_they_cannot_fit_together(self):
+        import pymupdf
+
+        # The first photo leaves a large gap, but closing it would take over 20%.
+        photo = BytesIO()
+        Image.new("RGB", (600, 800), "green").save(photo, "JPEG")
+        blocks = [
+            Block("p", [Run("\n".join(["Строка."] * 9))]),
+            Block("figure", [Run("Станция")], images=["photo"]),
+            Block("figure", [Run("Перрон")], images=["photo"]),
+            Block("p", [Run("Путешествие продолжается. " * 140)]),
+        ]
+        story = replace(self.issue.articles[0], blocks=blocks)
+        assets = dict(self.issue.assets, photo=asset(photo.getvalue(), 1, "Фото"))
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "large.pdf"
+            pdf.write(replace(self.issue, articles=[story], assets=assets), path)
+            with pymupdf.open(path) as doc:
+                first, second = (pymupdf.Rect(im["bbox"]) for im in doc[3].get_image_info())
+                self.assertLess(first.x1, second.x0)
+                for rect in (first, second):
+                    self.assertAlmostEqual(rect.width, 238, delta=0.2)
 
     def test_cover_jpeg_embedded_without_reencoding(self):
         original = self.issue.assets[self.issue.cover]

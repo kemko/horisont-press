@@ -4,7 +4,7 @@ import os
 import re
 import unittest
 from io import BytesIO
-from itertools import groupby
+from itertools import groupby, pairwise
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -121,6 +121,90 @@ class Proof(unittest.TestCase):
             self.assertTrue(next(b for b in a[j - 1].blocks if b.kind == "p").runs[0].italic)
         self.assertTrue(all(b.runs[0].bold and b.runs[0].italic for b in a[19].blocks[-2:]))
 
+    def test_editorial_corrections(self):
+        film = self.issues[82].articles[15].blocks
+        self.assertEqual(next(b.kind for b in film if b.text.startswith("— такая первая")), "p")
+        self.assertEqual(next(b.kind for b in film if "И никому не знать" in b.text), "verse")
+        articles = self.issues[86].articles
+        self.assertEqual(sum(b.kind == "heading" for b in articles[0].blocks), 8)
+        concert = articles[4].blocks
+        self.assertEqual(concert[0].kind, "epigraph")
+        self.assertEqual(sum(b.kind == "space" for b in concert), 3)
+        photos = [b.text for b in articles[11].blocks if b.images]
+        self.assertIn("Поступил до 1920-х", photos[0])
+        self.assertIn("Поступил до 1914", photos[1])
+        self.assertIn("Сборы Н. А. Соболевской", photos[2])
+        self.assertIn("В приведённом в каталоге", photos[2])
+        stamps = articles[15].blocks
+        self.assertEqual(next(b.kind for b in stamps if "Невозможно подробно" in b.text), "p")
+        self.assertEqual(sum(r.red and r.bold for b in stamps for r in b.runs), 2)
+        self.assertEqual([b.kind for b in articles[-1].blocks], ["p", "rule", "figure"])
+
+    def test_printed_banners(self):
+        import pymupdf as fitz
+
+        for n, i in ((82, 9), (86, 10)):
+            with fitz.open(ROOT / f"pdf/horizont-{n}.pdf") as doc:
+                start, stop = [p for _, _, p in doc.get_toc()[i + 1 : i + 3]]
+                self.assertEqual(stop, start + 1)
+                page = doc[start - 1]
+                (image,) = page.get_image_info()
+                rect = fitz.Rect(image["bbox"])
+                self.assertGreater(rect.height, 118)
+                self.assertTrue(
+                    any(
+                        link.get("uri") == "http://direktwerbung-hannover24.de"
+                        and link["from"].intersects(rect)
+                        for link in page.get_links()
+                    )
+                )
+
+    def test_printed_columns(self):
+        import pymupdf as fitz
+
+        with fitz.open(ROOT / "pdf/horizont-82.pdf") as doc:
+            poem = doc[doc.get_toc()[4][2] - 1]
+            for end, continuation in (("никчемным", "парам,"), ("тоску", "сентенций,")):
+                overhang = poem.search_for(continuation)[0].x1 - poem.search_for(end)[0].x1
+                self.assertTrue(2 < overhang < 6, (continuation, overhang))
+            self.assertGreater(poem.search_for("По шхерам")[0].x0, 298)
+            photos = doc[doc.get_toc()[14][2] - 1].get_image_info()
+            self.assertEqual(len(photos), 2)
+            self.assertTrue(all(im["bbox"][0] > 298 for im in photos))
+        with fitz.open(ROOT / "pdf/horizont-86.pdf") as doc:
+            starts = [p - 1 for _, _, p in doc.get_toc()[2:]]
+            postscript = doc[starts[15] - 1]
+            self.assertTrue(postscript.search_for("P. S."))
+            self.assertTrue(postscript.get_image_info())
+            gallery = doc[starts[16]].get_image_info()
+            self.assertEqual(len(gallery), 3)
+            self.assertTrue(all(im["bbox"][0] > 298 for im in gallery[1:]))
+            sizes = {
+                round(s["size"], 2)
+                for i in range(starts[12], starts[13])
+                for b in doc[i].get_text("dict", flags=0)["blocks"]
+                for line in b["lines"]
+                if 175 < line["bbox"][1] < 792
+                for s in line["spans"]
+            }
+            self.assertEqual(sizes, {10.25})
+
+    def test_recommendation_urls_fit_on_one_line(self):
+        import pymupdf as fitz
+
+        for n, index in ((82, 11), (86, 12)):
+            with fitz.open(ROOT / f"pdf/horizont-{n}.pdf") as doc:
+                starts = [p - 1 for _, _, p in doc.get_toc()[2:]]
+                rows = [
+                    row.replace("\u200b", "")
+                    for i in range(starts[index], starts[index + 1])
+                    for row in doc[i].get_text().splitlines()
+                ]
+                for block in self.issues[n].articles[index].blocks:
+                    for run in block.runs:
+                        if re.fullmatch(r"https://www\.youtube\.com/watch\?v=[\w-]{11}", run.text):
+                            self.assertTrue(any(run.text in row for row in rows), (n, run.text))
+
     def test_pdf(self):
         import pymupdf as fitz
 
@@ -138,25 +222,35 @@ class Proof(unittest.TestCase):
                 ]
                 self.assertEqual(numbers, destinations)
                 self.assertEqual(destinations, sorted(set(destinations)))
+                anchors = doc.resolve_names()
+                text = []
                 for i, article in enumerate(issue.articles):
                     start = destinations[i] - 1
                     stop = destinations[i + 1] - 1 if i + 1 < len(destinations) else len(doc)
                     article_text = "".join(
                         doc[p].get_text(clip=fitz.Rect(0, 51, 596, 795)) for p in range(start, stop)
                     )
-                    self.assertTrue(
-                        normalized(article_text) == normalized(reading_text(article, True)), (n, i)
-                    )
+                    # Verify placement before restoring source order for the text comparison.
+                    article_text = normalized(article_text)
+                    if article.blocks[-1].kind == "notes":
+                        for note in article.blocks[-1].children[1:]:
+                            key = f"story-{i + 1}-{note.runs[0].text}"
+                            call, target = anchors["call-" + key], anchors["note-" + key]
+                            self.assertEqual(call["page"], target["page"])
+                            self.assertEqual(call["to"][0] < 298, target["to"][0] < 298)
+                            self.assertLess(target["to"][1], 150)
+                            content = normalized(note.text)
+                            self.assertEqual(article_text.count(content), 1)
+                            article_text = article_text.replace(content, "") + content
+                    text.append(article_text)
+                    self.assertTrue(article_text == normalized(reading_text(article, True)), (n, i))
                     first = doc[start].get_text("words", clip=fitz.Rect(0, 51, 596, 795))[0]
                     self.assertTrue(first[0] < 60 and first[1] < 80, (n, i, first))
-                text = []
                 images = []
                 for page in doc:
                     images.extend((im["width"], im["height"]) for im in page.get_image_info())
                     if page.number < 3:
                         continue
-                    body = page.get_text(clip=fitz.Rect(0, 51, 596, 795))
-                    text.append(body)
                     self.assertTrue(any(link.get("page") == 2 for link in page.get_links()))
                     for left, right in ((0, 298), (298, 596)):
                         col = page.get_text(clip=fitz.Rect(left, 51, right, 795))
@@ -196,6 +290,15 @@ class Proof(unittest.TestCase):
                 ("КРЫЛАТЫЕ ЛОДКИ", "ФЛИНТ И МАНТЕЛЬ"),
             ):
                 self.assertTrue(any(normalized(heading + first_line) in p for p in pages), heading)
+
+    def test_three_consecutive_photos_share_a_column(self):
+        import pymupdf as fitz
+
+        for n, caption in ((82, "Герман Титов в парке"), (86, "Лечебные амулеты")):
+            with fitz.open(ROOT / f"pdf/horizont-{n}.pdf") as doc:
+                page = next(p for p in doc if normalized(caption) in normalized(p.get_text()))
+                left = [im for im in page.get_image_info() if im["bbox"][0] < page.rect.width / 2]
+                self.assertEqual(len(left), 3, (n, page.number + 1))
 
     def test_seoul_photos_share_a_column(self):
         import pymupdf as fitz
@@ -239,6 +342,8 @@ class Proof(unittest.TestCase):
                             self.assertEqual(other, number)
                             self.assertTrue(left <= rect.x0 < rect.x1 <= right)
                             self.assertTrue(62 <= rect.y0 < rect.y1 <= 794, (n, number + 1, rect))
+                        for (_, top), (_, bottom) in pairwise(group):
+                            self.assertAlmostEqual(bottom.y0 - top.y1, 9, delta=0.1)
                         if block.text:
                             below = fitz.Rect(left, group[-1][1].y1, right, 795)
                             text = normalized(page.get_text(clip=below))

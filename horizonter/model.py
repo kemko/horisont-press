@@ -19,6 +19,7 @@ class Run:
     italic: bool = False
     link: str = ""
     script: str = ""
+    red: bool = False
 
 
 @dataclass
@@ -28,6 +29,7 @@ class Block:
     images: list[str] = field(default_factory=list)
     children: list[Block] = field(default_factory=list)
     span: int = 1
+    image_link: str = ""
 
     @property
     def text(self):

@@ -11,6 +11,7 @@
 body, h1, h2, h3, p, figure, ol { margin: 0; padding: 0 }
 h1, h2, h3 { bookmark-level: none }
 a { color: #75402e; text-decoration: none }
+.red { color: #cf2e2e }
 .url { overflow-wrap: anywhere; hyphens: none }
 /* The image pipeline has already applied EXIF rotation. Keep JPEG streams intact. */
 img { image-orientation: none }
@@ -158,10 +159,21 @@ article h1 .title-end { display: inline-block; max-width: 100% }
 .p { text-align: justify }
 .last-word { hyphenate-limit-chars: 6 2 4 }
 .flow > .p + .p, .flow > .bold + .p { text-indent: 13pt }
-/* A raw URL in prose needs room to wrap. Only a run of references gets
-   the smaller type and keep-together rule of a bibliography. */
-.flow > .p:has(.url) { text-align: left }
-.flow > .reference:has(+ .reference), .flow > .reference + .reference {
+/* Recommendations: give each address a line, keeping any comma with its URL. */
+.flow:has(> .reference:first-child) > .p { text-indent: 0; margin-top: 1.5pt }
+.flow:has(> .reference:first-child) .url { letter-spacing: -.13pt }
+.flow:has(> .reference:first-child) > .reference > .url ~ .url::before {
+  content: "\A";
+  white-space: pre;
+}
+.flow:has(> .reference:first-child) > .reference > .url:first-child:not(:has(~ .url)) {
+  display: block;
+  break-after: avoid;
+}
+/* Use smaller type for a bibliography within an article. A whole article
+   of recommendations beginning with links keeps the normal body style. */
+.flow:not(:has(> .reference:first-child)) > .p:has(.url) { text-align: left }
+.flow:not(:has(> .reference:first-child)) > .reference:is(:has(+ .reference), .reference + .reference) {
   font: 9.2pt/11pt PTS, PT, Extra;
   margin-top: 2pt;
   text-indent: 0;
@@ -181,13 +193,28 @@ hr { border: none; border-top: .6pt solid var(--rule); width: 35%; margin: 9pt a
 }
 .notes hr { width: 26%; margin: 8pt 0 4pt }
 .notes p { text-align: left; margin-top: 3pt; break-inside: avoid }
+.footnote {
+  float: footnote;
+  width: 238pt;
+  font: 9.2pt/11.4pt PT, Extra, serif;
+  text-align: left;
+  text-indent: 0;
+  margin-top: 5pt;
+  padding-top: 3pt;
+  border-top: .6pt solid var(--rule);
+}
+.footnote::footnote-call, .footnote::footnote-marker { content: "" }
 .space { height: 11pt; break-after: avoid }
 .center { text-align: center }
 .item { padding-left: 10pt; text-indent: -10pt }
 .epigraph, .verse, .quote { margin: 8pt 0; font-style: italic }
 .epigraph { text-align: right; margin-left: 28pt; break-inside: avoid; hyphens: none }
 .verse { font-size: 9.9pt; line-height: 12.6pt; hyphens: none }
-.verse p { padding-left: 21pt; text-indent: -19pt; break-inside: avoid }
+.verse p { break-inside: avoid }
+/* Reserve a small inset on the first line only when the verse wraps. */
+.verse .wrapped { text-align: justify; text-align-last: right; letter-spacing: -.12pt }
+.verse .wrapped::before { content: ""; float: right; width: 5pt; height: 9pt }
+.verse p:first-child, .verse p:nth-last-child(2) { break-after: avoid }
 .quote { padding-left: 9pt; border-left: 1pt solid var(--rule); font-size: 10.1pt; line-height: 12.8pt }
 .quote:has(+ .quote) { margin-bottom: 0 }
 .quote + .quote { margin-top: 0; padding-top: 3pt }
@@ -205,11 +232,17 @@ figure img {
   max-height: var(--photo-height, 355pt);
   margin: 0 auto;
 }
-figure img + img { margin-top: 5pt }
-.pair img { max-height: 221pt }
-.space + figure:last-child img { max-height: 118pt }
+figure img + img { margin-top: 9pt }
+.pair img { max-height: 217pt }
+/* Leave space for the caption of a second photo and for gallery headings. */
+.flow > .single + .single:has(figcaption):has(+ h2) img,
+.flow:not(:has(> p)) > .space + .subheading + .single img { max-height: 235pt }
+.flow > h2 + .p:has(+ figure:last-of-type) { break-inside: avoid; break-after: avoid }
+.space + figure:last-child img { max-height: 180pt }
+figure > a { display: block }
 figcaption { margin-top: 5pt; font: italic 9.4pt/11.7pt PT; text-align: center; color: var(--gray) }
 .notices .flow { column-count: 1; font: 11.4pt/15.3pt PT }
+.notices hr { margin: 18pt auto }
 .notices img { max-height: 565pt }
 .notices p ~ figure img { max-height: 395pt }
 .ad { margin: 7pt 0; padding: 6pt; border: .6pt solid var(--rule); font: 9pt/11pt PTS, PT, Extra }

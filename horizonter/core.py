@@ -8,11 +8,13 @@ from urllib.parse import parse_qsl, urljoin, urlsplit, urlunsplit
 
 from lxml import html
 
+from . import issue_82, issue_86
 from .images import asset
 from .model import Article, Block, Issue, Run, page_key
 
 MONTHS = "январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь".split()
 HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+ISSUE_CORRECTIONS = {"8 (82)": issue_82.correct, "12 (86)": issue_86.correct}
 NAV = re.compile(r"вернуться к содержанию|к содержанию номера", re.I)
 
 
@@ -42,6 +44,14 @@ def document(data):
     return clean(titles[0].text_content()) if titles else "", root
 
 
+def link_url(e, base):
+    if e is None or e.tag != "a":
+        return ""
+    href = e.get("href", "").strip()
+    link = urljoin(base, href) if href else ""
+    return link if urlsplit(link).scheme in ("https", "http", "mailto") else ""
+
+
 def inline(node, base):
     """Walk text and tails separately so nested links do not swallow punctuation."""
     result = []
@@ -62,10 +72,10 @@ def inline(node, base):
             style = replace(style, italic=True)
         if tag in ("sup", "sub"):
             style = replace(style, script=tag)
-        if tag == "a" and e.get("href"):
-            link = urljoin(base, e.get("href").strip())
-            if urlsplit(link).scheme in ("https", "http", "mailto"):
-                style = replace(style, link=link)
+        if "has-vivid-red-color" in e.classes:
+            style = replace(style, red=True)
+        if link := link_url(e, base):
+            style = replace(style, link=link)
         if tag in ("div", "p") and e != node and result:
             result.append(Run("\n"))
         emit(style, e.text)
@@ -129,6 +139,8 @@ def parse_index(url, data):
                 section = ""
             elif section is not None:
                 section = name
+        elif e.tag == "hr" and extras and extras[-1].kind != "rule":
+            extras.append(Block("rule"))
         elif section is not None and e.tag in ("p", "li"):
             runs = inline(e, url)
             if not runs:
@@ -161,6 +173,8 @@ def parse_index(url, data):
             extras.append(figure(e, url))
     if not issue.articles:
         raise ValueError(f"No issue articles found in the contents of {url}")
+    if extras and extras[-1].kind == "rule":
+        extras.pop()
     if extras:
         issue.articles.append(
             Article(url + "#end", "От редакции", "", "Объявления", blocks=extras, back_matter=True)
@@ -171,7 +185,12 @@ def parse_index(url, data):
 def figure(e, url):
     caption = e.find(".//figcaption")
     images = [image_url(img, url) for img in e.iter("img")]
-    return Block("figure", inline(caption, url) if caption is not None else [], images)
+    block = Block("figure", inline(caption, url) if caption is not None else [], images)
+    if len(images) == 1:
+        link = link_url(next(e.iter("img")).getparent(), url)
+        if link and page_key(link) != page_key(images[0]):
+            block.image_link = link
+    return block
 
 
 def elements(root):
@@ -229,7 +248,7 @@ def classify(e, base):
         return
     align = e.get("class", "") + " " + e.get("style", "")
     if e.tag in HEADINGS:
-        kind = "heading" if e.tag <= "h3" else "subheading"
+        kind = "heading" if e.tag <= "h4" else "subheading"
     elif re.fullmatch(r"(?:\*\s*){3,}", text):
         kind = "stars"
     elif "right" in align:
@@ -237,6 +256,17 @@ def classify(e, base):
     elif e.tag == "blockquote":
         kind = "quote"
     elif "\n" in text:
+        # A verse quotation and the author's reply can share a WordPress paragraph.
+        if (
+            text.count("\n") >= 2
+            and runs[-2].text == "\n"
+            and not runs[-1].italic
+            and runs[-1].text.startswith("—")
+            and all(r.italic for r in runs[:-2] if r.text.strip())
+        ):
+            yield Block("verse", runs[:-2])
+            yield Block("p", runs[-1:])
+            return
         kind = "verse"
     elif "center" in align:
         kind = "center"
@@ -268,7 +298,20 @@ def listings(blocks):
         yield Block("advert", children=group)
 
 
-def parse_article(article, data):
+def space_after_italics(blocks):
+    """Separate a passage of consecutive italic paragraphs from the following prose."""
+    count = 0
+    for block in blocks:
+        if block.kind == "p" and all(r.italic for r in block.runs if r.text.strip()):
+            count += 1
+        else:
+            if count >= 2 and block.kind == "p":
+                yield Block("space")
+            count = 0
+        yield block
+
+
+def parse_article(article, data, *, correction=None):
     _, root = document(data)
     article.subtitles.clear()
     nodes = list(elements(root))
@@ -296,6 +339,9 @@ def parse_article(article, data):
             ):
                 blocks[last_rule:] = list(listings(tail))
         article.blocks = group_blocks(blocks)
+        if correction:
+            correction(article)
+        article.blocks = list(space_after_italics(article.blocks))
     if not article.blocks:
         raise ValueError(f"No readable content at {article.url}")
     # Fail closed on markup changes instead of quietly losing a caption, ad or tail.
@@ -336,7 +382,14 @@ def group_blocks(blocks):
             # Consecutive tables with paragraphs in their cells form a newspaper insert.
             heading = [out.pop()] if prev and prev.kind in ("heading", "subheading") else []
             out.append(Block("insert", children=[*heading, b]))
-        elif prev and prev.images and not prev.runs and b.images and b.runs:
+        elif (
+            prev
+            and prev.images
+            and not prev.runs
+            and b.images
+            and b.runs
+            and not (prev.image_link or b.image_link)
+        ):
             prev.images.extend(b.images)
             prev.runs = b.runs
         elif (
@@ -361,10 +414,11 @@ def collect(url, cache, *, optimize_images=True):
         raise ValueError("Expected a public HTTP(S) issue index URL")
     url = urlunsplit(parts._replace(path=parts.path.rstrip("/") + "/", query="", fragment=""))
     issue = parse_index(url, cache.get(url))
+    correction = ISSUE_CORRECTIONS.get(issue.number)
     pages = cache.many(a.url for a in issue.articles if not a.blocks)
     for a in issue.articles:
         if not a.blocks:
-            parse_article(a, pages[a.url])
+            parse_article(a, pages[a.url], correction=correction)
     images = {issue.cover: issue.title}
     for a in issue.articles:
         for b in a.walk():

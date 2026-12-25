@@ -124,6 +124,48 @@ class Conversion(unittest.TestCase):
                 self.assertIn('class="pair"', html)
                 self.assertIn('href="story-01.xhtml"', z.read("EPUB/nav.xhtml").decode())
 
+    def test_verse_can_end_inside_a_paragraph(self):
+        parse_article(self.story, page("<p><em>Строка<br>Вторая</em><br>— продолжение.</p>"))
+        self.assertEqual(
+            [(b.kind, b.text) for b in self.story.blocks],
+            [("verse", "Строка\nВторая"), ("p", "— продолжение.")],
+        )
+
+    def test_space_only_after_consecutive_italic_paragraphs(self):
+        parse_article(
+            self.story,
+            page(
+                "<p><em>А</em></p><p>Б</p><p><em>В</em></p><p><i>Г</i></p><p>Д</p>"
+                "<p><i>Е</i></p><p><i>Ж</i></p><br><p>З</p>"
+            ),
+        )
+        self.assertEqual(
+            [b.text for b in self.story.blocks], ["А", "Б", "В", "Г", "", "Д", "Е", "Ж", "", "З"]
+        )
+
+    def test_linked_image_and_inline_color(self):
+        parse_article(
+            self.story,
+            page(
+                '<p><strong>А<mark class="has-vivid-red-color">Б</mark>В</strong></p>'
+                '<a href="/shop"><img src="/a.jpg"></a>'
+                '<figure><a href="/b.jpg"><img src="/b.jpg"></a></figure>'
+            ),
+        )
+        html = Markup(self.issue, ["#a", "#b"], "#toc").article(self.story)
+        self.assertIn('<strong><span class="red">Б</span></strong><strong>В</strong>', html)
+        self.assertIn('<a href="https://example.org/shop"><img', html)
+        self.assertNotIn('href="https://example.org/b.jpg"', html)
+
+    def test_notices_keep_source_separators(self):
+        example = Example()
+        example.pages[URL] = example.pages[URL].replace(
+            b'<div id="atatags-x">',
+            b'<hr><p>One</p><hr><figure><img src="/a.jpg"></figure><hr><div id="atatags-x">',
+        )
+        notices = collect(URL, example).articles[-1]
+        self.assertEqual([b.kind for b in notices.blocks], ["p", "rule", "figure"])
+
     def test_incomplete_markup_rejected(self):
         with self.assertRaisesRegex(ValueError, "differs"):
             parse_article(Article(URL, "", "", "Test"), page("Unwrapped text<p>Wrapped text</p>"))

@@ -1,5 +1,6 @@
 body {font:1em/1.42 PT,Extra,serif; margin:4%; widows:2; orphans:2}
 a {color:inherit; text-decoration:underline; overflow-wrap:anywhere; word-wrap:break-word}
+.red {color:#cf2e2e}
 p {margin:0; text-align:justify; text-indent:1.25em; hyphens:auto; -epub-hyphens:auto}
 header {margin:0 0 1.35em; border-bottom:1px solid #a28c76; padding-bottom:1em}
 header p, .credit, .note, .bold {text-indent:0; text-align:left}
@@ -38,7 +39,12 @@ figcaption {font-size:.87em; font-style:italic; line-height:1.32; margin-top:.45
 .ad.copy figcaption {text-align:left; font-size:1em}
 .ad.copy figure {break-inside:auto; page-break-inside:auto}
 .ad.copy figure img {break-after:avoid; page-break-after:avoid}
+.verse p:first-child, .verse p:nth-last-child(2) {break-after:avoid}
 .verse p {-epub-hyphens:none; hyphens:none}
+@supports (text-align-last:right) {
+  .verse p {display:table; padding:0; text-indent:0; text-align-last:right}
+}
+.flow > h2 + .p:has(+ figure:last-of-type) {break-inside:avoid; break-after:avoid}
 .ad p {text-indent:0; margin:.4em 0; text-align:left}
 nav ol {list-style:none; padding:0}
 nav a, .rubric a {text-decoration:none}
