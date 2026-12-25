@@ -1,0 +1,56 @@
+body {font:1em/1.42 PT,Extra,serif; margin:4%; widows:2; orphans:2}
+a {color:inherit; text-decoration:underline; overflow-wrap:anywhere; word-wrap:break-word}
+p {margin:0; text-align:justify; text-indent:1.25em; hyphens:auto; -epub-hyphens:auto}
+header {margin:0 0 1.35em; border-bottom:1px solid #a28c76; padding-bottom:1em}
+header p, .credit, .note, .bold {text-indent:0; text-align:left}
+header p, h1, h2, h3, nav, .verse, .epigraph {hyphens:none}
+.rubric, .author, h3, .section {font:bold .88em/1.25 PTS,sans-serif; letter-spacing:.04em}
+.rubric {color:#982e22; border-top:.22em solid; padding:.45em 0; text-transform:uppercase}
+.author {margin:1.2em 0 .4em}
+h1 {font-size:1.9em; line-height:1.12; margin:.4em 0; overflow-wrap:anywhere}
+h1.long {font-size:1.48em}
+h2, h3, .stars, .bold {break-after:avoid; page-break-after:avoid; margin:1em 0 .45em}
+h2, .section {color:#982e22; font-size:1.25em; line-height:1.2}
+h3 {font-size:1.04em}
+.subtitle {font-size:1.1em; margin:.5em 0}
+.summary, .credit {font-style:italic; margin-top:1em}
+h2+p, h3+p, .flow>p:first-child, .stars+p, .space+p, figure+p, .quote, .center {text-indent:0}
+.stars, .center {text-align:center; text-indent:0}
+.stars {color:#982e22; letter-spacing:.3em}
+.space {height:1em; break-after:avoid}
+.verse, .epigraph, .quote {margin:.8em 0 .8em 1em; font-size:.96em; font-style:italic}
+.verse p {padding-left:1.65em; text-indent:-1.65em; text-align:left; break-inside:avoid; margin:0}
+.epigraph {text-align:right; text-indent:0; margin-left:15%; break-inside:avoid}
+.quote {padding-left:.8em; border-left:2px solid #a28c76; text-align:left}
+.notes {font-size:.9em; break-inside:avoid}
+.notes hr {width:26%; margin:.8em 0 .4em}
+.notes p {text-align:left; text-indent:0; margin-top:.3em; break-inside:avoid}
+.item {text-indent:-1em; padding-left:1em; text-align:left}
+figure, .ad {margin:1.2em 0; page-break-inside:avoid; break-inside:avoid; text-align:center}
+img {max-width:100%; max-height:75vh; height:auto; width:auto}
+figure img {display:block; margin:.25em auto}
+.pair img {max-height:35vh}
+figcaption {font-size:.87em; font-style:italic; line-height:1.32; margin-top:.45em}
+.ad {border:1px solid #a28c76; padding:.75em; text-align:left; font-size:.95em}
+.ad figure {margin:.25em 0 .7em}
+.ad img {max-height:68vh}
+.ad.copy img {max-width:55%; max-height:18em}
+.ad.copy figcaption {text-align:left; font-size:1em}
+.ad.copy figure {break-inside:auto; page-break-inside:auto}
+.ad.copy figure img {break-after:avoid; page-break-after:avoid}
+.verse p {-epub-hyphens:none; hyphens:none}
+.ad p {text-indent:0; margin:.4em 0; text-align:left}
+nav ol {list-style:none; padding:0}
+nav a, .rubric a {text-decoration:none}
+nav ol ol li {margin:.55em 0}
+.section {display:block; margin-top:1.5em; border-bottom:1px solid; padding-bottom:.25em}
+.cover {text-align:center; margin:0; padding:0}
+.cover img {max-height:98vh}
+table {margin:1em 0; width:100%; table-layout:fixed; border-collapse:collapse; font-size:.9em}
+td {padding:.4em; border:1px solid #a28c76; vertical-align:top; overflow-wrap:anywhere}
+td p {text-indent:0; text-align:left}
+td p + p {margin-top:.45em}
+.insert table, .insert tbody {display:block}
+.insert tr {display:flex; flex-wrap:wrap}
+.insert td {display:block; flex:1 1 18em; min-width:0; padding:.65em}
+@media (prefers-color-scheme:dark) {h2,.rubric,.stars,.section {color:#eead96}}

@@ -1,0 +1,225 @@
+@import "fonts.css";
+
+:root {
+  --ink: #201d19;
+  --red: #911e17;
+  --gray: #645e54;
+  --rule: #b6a894;
+  color: var(--ink);
+  font: 10.25pt/12.8pt PT, Extra, serif;
+}
+body, h1, h2, h3, p, figure, ol { margin: 0; padding: 0 }
+h1, h2, h3 { bookmark-level: none }
+a { color: #75402e; text-decoration: none }
+.url { overflow-wrap: anywhere; hyphens: none }
+/* The image pipeline has already applied EXIF rotation. Keep JPEG streams intact. */
+img { image-orientation: none }
+
+/* Page furniture */
+@page {
+  size: A4;
+  margin: 63pt 48pt 49pt;
+  background: #f8f5ed;
+  font: bold 8pt/1 PTS, sans-serif;
+  color: #645e54;
+  @top-left {
+    content: "ГОРИЗОНТ    ·    " string(number) "    ·    " string(date);
+    text-transform: uppercase;
+    width: 50%;
+    margin: 14pt 0 20pt;
+    border-bottom: .55pt solid #b6a894;
+  }
+  @top-right {
+    content: string(section);
+    color: #911e17;
+    text-transform: uppercase;
+    width: 50%;
+    margin: 14pt 0 20pt;
+    border-bottom: .55pt solid #b6a894;
+  }
+  @bottom-right { content: counter(page); font-size: 10pt }
+}
+@page cover {
+  margin: 0;
+  @top-left { content: none }
+  @top-right { content: none }
+  @bottom-right { content: none }
+}
+@page story {
+  @bottom-left { content: element(back) }
+}
+.return { position: running(back); font: bold 7.5pt PTS; text-transform: uppercase }
+.return a { color: var(--gray) }
+
+/* Front matter */
+.cover, nav, article { bookmark-level: 1; bookmark-label: attr(aria-label) }
+.cover { page: cover }
+.cover img { display: block; width: 210mm; height: 297mm; object-fit: contain }
+.masthead {
+  text-align: center;
+  color: var(--gray);
+  padding: 60pt 36pt 0;
+  font-size: 11pt;
+  line-height: 16pt;
+}
+.name { color: var(--ink); font: bold 48pt/1.2 PT }
+.brand {
+  margin: 10pt 0 30pt;
+  color: white;
+  background: var(--ink);
+  font: bold 18pt/36pt PTS;
+  letter-spacing: .42em;
+  padding-left: .42em;
+}
+.genre { font: 13pt/18pt PTS; text-transform: uppercase }
+.number { string-set: number content(); margin-top: 65pt; color: var(--red); font: bold 33pt/1.35 PT }
+.date { string-set: date content(); font: 17pt PT; text-transform: uppercase; color: var(--ink) }
+.publisher { margin-top: 75pt }
+.credit { margin: 104pt auto 20pt; width: 350pt; font: italic 10.4pt/13.2pt PT }
+.credit::before { content: ""; display: block; margin: 0 auto 15pt; width: 50pt; border-top: 1pt solid var(--red) }
+.masthead > a { color: var(--red); font: bold 10pt PTS }
+
+nav { break-before: page; bookmark-label: "Содержание" }
+nav h1 { font: bold 29pt/1.2 PT; text-transform: uppercase; margin-bottom: 10pt }
+nav ol { list-style: none }
+nav .section {
+  display: block;
+  margin: 11pt 0 5pt;
+  padding-top: 5pt;
+  border-top: .7pt solid;
+  font: bold 11pt/13pt PTS;
+  text-transform: uppercase;
+  color: var(--red);
+  break-after: avoid;
+}
+nav a {
+  display: block;
+  position: relative;
+  padding: 2.8pt 30pt 2.8pt 0;
+  color: inherit;
+  font: 10.8pt/13pt PT;
+  break-inside: avoid;
+}
+nav a::after {
+  content: target-counter(attr(href), page);
+  position: absolute;
+  right: 0;
+  top: 2.8pt;
+  font: bold 11pt/13pt PTS;
+  color: var(--red);
+}
+
+/* Start articles on a fresh page. Headlines and inserts span the page. */
+article {
+  page: story;
+  break-before: page;
+  orphans: 2;
+  widows: 2;
+  hyphens: auto;
+  /* Allow short Russian syllables, but skip hyphenation on nearly full lines. */
+  hyphenate-limit-chars: 5 2 2;
+  hyphenate-limit-zone: 3em;
+  hyphenate-character: "-";
+}
+.flow { column-count: 2; column-gap: 23pt }
+/* Increasingly tight article proofs. The exporter keeps the first setting
+   that eliminates a short final page, with one style for the whole article. */
+.tight { line-height: 12.25pt }
+.tight header { margin-bottom: 8pt; padding-bottom: 8pt }
+.compact { font-size: 10pt; line-height: 12pt }
+.compact header { margin-bottom: 7pt; padding-bottom: 7pt }
+:is(.tight, .compact) .space { height: 9pt }
+.compact .flow > figure { margin-top: 7pt }
+.compact .flow > .single { --photo-width: 95%; --photo-height: 337pt }
+header {
+  break-inside: avoid;
+  break-after: avoid;
+  margin-bottom: 10pt;
+  padding-bottom: 10pt;
+  border-bottom: .6pt solid var(--rule);
+  hyphens: none;
+}
+.rubric {
+  string-set: section content();
+  font: bold 9pt/18pt PTS;
+  color: white;
+  background: var(--red);
+  text-transform: uppercase;
+  padding: 0 7pt;
+  margin-bottom: 10pt;
+}
+.rubric a { color: inherit }
+.author { color: var(--red); font: bold 12.5pt/15.2pt PTS; margin: 0 0 4pt }
+article h1 { font: bold 24pt/1.1 PT }
+article h1 .title-end { display: inline-block; max-width: 100% }
+.subtitle { font: 12.2pt/15pt PT; margin-top: 8pt }
+.summary { font: italic 11.6pt/14.6pt PT; color: var(--gray); margin-top: 6pt }
+
+.p { text-align: justify }
+.last-word { hyphenate-limit-chars: 6 2 4 }
+.flow > .p + .p, .flow > .bold + .p { text-indent: 13pt }
+/* A raw URL in prose needs room to wrap. Only a run of references gets
+   the smaller type and keep-together rule of a bibliography. */
+.flow > .p:has(.url) { text-align: left }
+.flow > .reference:has(+ .reference), .flow > .reference + .reference {
+  font: 9.2pt/11pt PTS, PT, Extra;
+  margin-top: 2pt;
+  text-indent: 0;
+  break-inside: avoid;
+}
+h2, h3, .bold, .stars, hr { break-after: avoid; hyphens: none }
+h2 { margin: 12pt 0 4pt; font: bold 14.3pt/17.3pt PT; color: var(--red) }
+h3 { margin: 9pt 0 3pt; font: bold 11.6pt/14pt PTS }
+.bold { margin-top: 8pt }
+/* A closing credit belongs with the text or image it follows. */
+.flow > .bold:last-child { break-before: avoid }
+.stars { margin: 8pt 0 6pt; text-align: center; letter-spacing: .18em; font-weight: bold; color: var(--red) }
+hr { border: none; border-top: .6pt solid var(--rule); width: 35%; margin: 9pt auto }
+.notes {
+  font: 9.2pt/11.4pt PT, Extra, serif;
+  break-inside: avoid;
+}
+.notes hr { width: 26%; margin: 8pt 0 4pt }
+.notes p { text-align: left; margin-top: 3pt; break-inside: avoid }
+.space { height: 11pt; break-after: avoid }
+.center { text-align: center }
+.item { padding-left: 10pt; text-indent: -10pt }
+.epigraph, .verse, .quote { margin: 8pt 0; font-style: italic }
+.epigraph { text-align: right; margin-left: 28pt; break-inside: avoid; hyphens: none }
+.verse { font-size: 9.9pt; line-height: 12.6pt; hyphens: none }
+.verse p { padding-left: 21pt; text-indent: -19pt; break-inside: avoid }
+.quote { padding-left: 9pt; border-left: 1pt solid var(--rule); font-size: 10.1pt; line-height: 12.8pt }
+.quote:has(+ .quote) { margin-bottom: 0 }
+.quote + .quote { margin-top: 0; padding-top: 3pt }
+
+/* Illustrations, book notices and newspaper inserts */
+figure, .ad, table { margin: 9pt 0; break-inside: avoid }
+/* Keep the full gap between successive figures. After the last one, let the
+   next block supply the gap so only 2pt must fit at the foot of a column. */
+.flow > figure:not(:has(+ figure)) { margin-bottom: 2pt }
+.flow > figure + .space:has(+ p) { display: none }
+.flow > figure + :is(p, div), .flow > figure + .space + p { margin-top: 9pt }
+figure img {
+  display: block;
+  max-width: var(--photo-width, 100%);
+  max-height: var(--photo-height, 355pt);
+  margin: 0 auto;
+}
+figure img + img { margin-top: 5pt }
+.pair img { max-height: 221pt }
+.space + figure:last-child img { max-height: 118pt }
+figcaption { margin-top: 5pt; font: italic 9.4pt/11.7pt PT; text-align: center; color: var(--gray) }
+.notices .flow { column-count: 1; font: 11.4pt/15.3pt PT }
+.notices img { max-height: 565pt }
+.notices p ~ figure img { max-height: 395pt }
+.ad { margin: 7pt 0; padding: 6pt; border: .6pt solid var(--rule); font: 9pt/11pt PTS, PT, Extra }
+.ad figure { margin: 0 }
+.ad p + figure { margin-top: 4pt }
+.ad img { max-height: 310pt }
+.ad.copy img { max-height: 118pt; margin-bottom: 6pt }
+.ad p, .ad figcaption { text-align: left; font: inherit; color: inherit; text-indent: 0; margin: 3pt 0 0 }
+.ad .heading, .ad .subheading { color: var(--red); text-align: center }
+table { width: 100%; table-layout: fixed; border-collapse: collapse; font: 9.4pt/11.5pt PT, Extra }
+td { padding: 6pt; vertical-align: top; border: .6pt solid var(--rule) }
+td p + p { margin-top: 4pt }
+.insert table:has(tr:only-child td:only-child) { break-after: avoid }

@@ -1,0 +1,93 @@
+# Horizonter
+
+Turn a public [Горизонт issue index](https://astra-nova.org/issues/horisont/horisont-n-86/) into a reflowable EPUB 3 and a two-column A4 PDF. The issue contents determine article order, section titles, author credits, punctuation and summaries. Both editions include the original cover, cover credit, illustrations, book listings and notices at the foot of the index.
+
+## Run
+
+Use Python 3.10 or later. For PDF export install Pango and the native libraries listed in the [WeasyPrint installation guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html#installation). On macOS with Homebrew run `brew install pango`. If you only need EPUB, `--format epub` skips loading the PDF engine.
+
+From the project directory, create an environment and install the package once.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install .
+.venv/bin/python -m horizonter https://astra-nova.org/issues/horisont/horisont-n-86/
+```
+
+The example writes `output/epub/horizont-86.epub` and `output/pdf/horizont-86.pdf`. The installed `horizonter` command takes the same arguments. For development install with `pip install -e '.[check]'` inside the environment.
+
+| Option | Effect |
+| --- | --- |
+| `--format epub` or `--format pdf` | Build one edition. The default builds both. |
+| `-o DIRECTORY` | Change the root containing the two output directories. |
+| `--cache DIRECTORY` | Change the URL-keyed HTTP cache, which defaults to `.cache` in the current directory. |
+| `--offline` | Use only cached pages and images. A missing resource stops the build. |
+| `--refresh` | Fetch all resources again after an editorial update. |
+| `--no-optimize-images` | Skip optional image optimization and retain embedded previews. |
+
+The command stages all requested outputs before replacing existing files. Use `--refresh` if a cached response is stale or malformed. External references, purchase links and videos remain clickable web links. The editions can be read without fetching any assets.
+
+## Image quality
+
+Both formats use lossless image optimization by default. The cache always retains the original downloads. The shared image processor removes redundant EXIF and Photoshop JPEG thumbnails, preserves credits and ICC profiles, and recompresses PNGs. A smaller encoding is accepted only if the decoded pixels, dimensions and color information match the input. This also applies to the cover. No resizing or JPEG quality setting is involved.
+
+When available, `jpegtran` from libjpeg-turbo optimizes JPEG coding without requantizing the image. Horizonter looks on PATH and in the usual Homebrew directories. Preview removal and PNG optimization also work without this tool. The PDF embeds the same optimized JPEG streams as the EPUB. The image pipeline corrects EXIF orientation once. Keep `image-orientation: none` in the print stylesheet to prevent a second JPEG encoding pass.
+
+Use `--no-optimize-images` to pass compatible JPEGs and PNGs to the exporters unchanged. PDF stores PNG pixel data in its own stream format. Orientation correction and conversion of unsupported formats still apply. In Python, pass `optimize_images=False` to `collect` for the same behavior.
+
+## Implementation
+
+- `download.py` retrieves the public HTML and images with four workers, timeouts, retries and persistent caching.
+- `core.py` reads the WordPress article body and contents headings. It removes site controls and scripts, follows the issue’s child links, and compares the collected text and image sequence against the source. It prefers displayed image paths because WordPress attachment metadata can point to older covers.
+- `images.py` prepares the shared assets and verifies each candidate against the decoded source.
+- `model.py` defines the shared issue, articles, blocks, styled runs and images. Use `collect(url, Cache(directory))` from `horizonter.core` with `Cache` from `horizonter.download`. Both exporters accept `write(issue, path)`.
+- `markup.py` turns the issue model into shared XHTML for contents, titles, text, figures, tables and book listings. It maps internal hyperlinks to the destinations supplied by each exporter. It also normalizes nonbreaking spaces in prose while retaining explicit verse lines.
+- `epub.py` packages the shared fragments into individual chapters with a navigation document, fonts and artwork. The reading device controls reflow using `epub.css`.
+- `pdf.py` assembles one HTML document with the cover, masthead, contents and articles. WeasyPrint reads only local resources. `print.css` controls A4 page margins, running headers, the link back to the contents, and the two-column flow. Each article begins on a new page. The contents use CSS `target-counter` for page numbers, including when the contents run to multiple pages.
+- `fonts.css` declares the typefaces used by both editions. To change the print design, edit `print.css`. To change how a source structure is interpreted, edit `core.py` and its parser tests.
+
+The print document sets `lang="ru"` and uses WeasyPrint’s automatic hyphenation with the Russian Pyphen dictionary. Words of five letters or more can break with at least two letters on either side. The stylesheet leaves nearly full lines alone and requires a four-letter suffix when hyphenating the final word of a prose paragraph. Only printed URLs get arbitrary wrapping opportunities. A run of references uses smaller type. An inline link keeps the surrounding body type.
+
+WeasyPrint keeps verse continuations, illustrations with their captions, groups of numbered endnotes and framed book listings together when they fit. A block larger than a column may still split. Check unusually long listings and new table structures in the rendered proof.
+
+The print layout keeps a 9 pt gap between successive figures. After a single figure or the last in a series, the next block supplies the usual spacing. This lets WeasyPrint fit the complete figure and caption with as little as 2 pt left at the bottom of a column, without scaling the artwork.
+
+For articles that spill onto 20% or less of a final page, the exporter measures the article rectangles in WeasyPrint 70’s page anchors. It tries slightly tighter line and block spacing first. A second setting allows 10 pt body text instead of 10.25 pt and reduces the maximum printed dimensions of single illustrations by about 5%. The first setting that saves a page applies to the whole article. Otherwise the original layout stays in place. These extra passes can increase build time. WeasyPrint renders the entire selected edition together so the contents, links and folios agree.
+
+The parser targets Astra Nova’s WordPress issue structure with a numbered month, a cumulative issue number, a year and a «Содержание» heading. Major template changes, new writing systems or unusually large indivisible inserts may require adjustments. The program reports unrecognized source structures, source mismatches and missing local resources. The paper design uses the supplied issue 82 as a reference. It repaginates from the web edition.
+
+## Checks
+
+Run the synthetic tests without network access.
+
+```sh
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+For the full regression suite install the `check` extra and build issues 82 and 86 once. The proof tests use the local cache and the two pairs of finished files.
+
+```sh
+.venv/bin/python -m horizonter https://astra-nova.org/issues/horisont/horisont-n-82/
+.venv/bin/python -m horizonter https://astra-nova.org/issues/horisont/horisont-n-86/
+HORIZONTER_PROOF=1 .venv/bin/python -m unittest discover -s tests -v
+```
+
+The proof suite checks issue-specific editorial cases, reading order, illustration order and dimensions, JPEG stream identity, EPUB image fidelity and credits, PDF text bounds, listing frames, internal navigation, printed page numbers and EPUB reflow at two screen sizes. It ignores layout whitespace and discretionary hyphens when comparing rendered text. Set `HORIZONTER_CACHE` and `HORIZONTER_OUTPUT` for nondefault paths. The reference counts correspond to the editions downloaded for this project. Review unexpected differences before updating them. For standards validation, run [EPUBCheck](https://www.w3.org/publishing/epubcheck/) on each EPUB.
+
+## Editorial regression guide
+
+These groups refer to the supplied issue 82 correction numbers. Check the result by article instead of relying on the original page numbers.
+
+| Notes | Expected result |
+| --- | --- |
+| 1–5 | Scripts and sharing widgets excluded. Actual rubric in the contents and opening band. Preserve punctuation and bold review titles. |
+| 6–12 | Retain scene spaces, epigraphs, verse lines, hanging continuations, song emphasis and stanza breaks. |
+| 13–17 | Respect inline bold and italics, continuation notices, species names, heading levels and subtitles before summaries. |
+| 18–25 | Keep paired images in one column with their caption. Style detached captions, section headings and inline emphasis separately. |
+| 26–33 | Preserve the lead, quote paragraphs, continuation lines, multi-line captions, film titles and verse quotations. |
+| 34–43 | Flow the house advert directly after the review. Keep listing borders, body copy and actual covers together, including deeply nested blocks. Omit invented author labels. |
+| 44–48 | Keep editorial introductions and translator credits styled. Keep asterisks with following text. Protect author names and place the subtitle before the summary. |
+
+## Type and content
+
+PT Serif and PT Sans by ParaType and the small Noto Sans SC fallback subset are bundled under the SIL Open Font License. See the license files in `horizonter/fonts`. Original writing and artwork belong to their respective rights holders. The magazine content, source cache and generated editions are separate from the Python package.

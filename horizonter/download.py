@@ -1,0 +1,53 @@
+"""Cache public web resources by URL. Never use WP attachment IDs for identity."""
+
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import local
+from urllib.parse import urlsplit
+
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+
+class Cache:
+    def __init__(self, directory, *, offline=False, refresh=False, workers=4):
+        self.directory = Path(directory)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        self.offline = offline
+        self.refresh = refresh
+        self.workers = workers
+        self.local = local()
+
+    def _session(self):
+        if not hasattr(self.local, "session"):
+            s = self.local.session = requests.Session()
+            s.headers.update({"User-Agent": "Horizonter/1.0 (offline magazine reader)"})
+            retries = Retry(total=3, backoff_factor=1, status_forcelist=[429, 500, 502, 503, 504])
+            for protocol in ("https://", "http://"):
+                s.mount(protocol, HTTPAdapter(max_retries=retries))
+        return self.local.session
+
+    def get(self, url):
+        if urlsplit(url).scheme not in ("http", "https"):
+            raise ValueError(f"Unsupported URL: {url}")
+        dest = self.directory / sha256(url.encode()).hexdigest()
+        if dest.exists() and not self.refresh:
+            return dest.read_bytes()
+        if self.offline:
+            raise FileNotFoundError(f"Missing from offline cache: {url}")
+        response = self._session().get(url, timeout=(12, 60))
+        response.raise_for_status()
+        if not response.content:
+            raise ValueError(f"Empty response for {url}")
+        with NamedTemporaryFile(dir=self.directory, delete=False) as f:
+            f.write(response.content)
+        Path(f.name).replace(dest)
+        return response.content
+
+    def many(self, urls):
+        urls = list(dict.fromkeys(urls))
+        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            return dict(zip(urls, pool.map(self.get, urls), strict=True))

@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "horizonter"
+version = "1.0.0"
+description = "Offline PDF and EPUB editions of Astra Nova’s Горизонт"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "lxml>=5,<7",
+  "Pillow>=10,<14",
+  "weasyprint>=70,<71",
+  "requests>=2.32,<3",
+]
+
+[project.optional-dependencies]
+check = ["pymupdf>=1.24", "ruff>=0.11"]
+
+[project.scripts]
+horizonter = "horizonter.__main__:main"
+
+[tool.setuptools]
+packages = ["horizonter", "horizonter.fonts"]
+
+[tool.setuptools.package-data]
+"horizonter" = ["*.css"]
+"horizonter.fonts" = ["*.ttf","*-OFL.txt"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","I","B","UP"]

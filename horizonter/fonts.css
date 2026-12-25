@@ -1,0 +1,7 @@
+@font-face { font-family: PT; src: url(fonts/PT_Serif-Web-Regular.ttf) }
+@font-face { font-family: PT; font-weight: bold; src: url(fonts/PT_Serif-Web-Bold.ttf) }
+@font-face { font-family: PT; font-style: italic; src: url(fonts/PT_Serif-Web-Italic.ttf) }
+@font-face { font-family: PT; font-style: italic; font-weight: bold; src: url(fonts/PT_Serif-Web-BoldItalic.ttf) }
+@font-face { font-family: PTS; src: url(fonts/PT_Sans-Web-Regular.ttf) }
+@font-face { font-family: PTS; font-weight: bold; src: url(fonts/PT_Sans-Web-Bold.ttf) }
+@font-face { font-family: Extra; src: url(fonts/fallback.ttf) }
