@@ -227,8 +227,10 @@ def _paginate(issue, render):
     fits = list(_photo_fits(proof))
     # Reflow can move a later series. Drop unsuccessful reductions and recheck.
     photos = {}
+    tried = set()
     while fits:
         trial = {k: v for fit in fits for k, v in fit.items()}
+        tried.update(trial)
         candidate = render(issue, layouts, wrapped=wrapped, photos=trial)
         if len(candidate.pages) > len(proof.pages):
             break
@@ -238,10 +240,16 @@ def _paginate(issue, render):
             for fit in fits
             if fit.keys() <= positions.keys() and len({positions[k] for k in fit}) == 1
         ]
-        if kept == fits:
-            proof, photos = candidate, trial
+        if kept != fits:
+            fits = kept
+            continue
+        proof, photos = candidate, trial
+        # Moving a series up may leave room for the next one. Never shrink
+        # a photo twice or retry an unsuccessful reduction.
+        extra = [fit for fit in _photo_fits(proof) if tried.isdisjoint(fit)]
+        if not extra:
             break
-        fits = kept
+        fits.extend(extra)
     # WeasyPrint reserves one footnote area per page. Align each fixed-width
     # note with its call without changing its line count or pagination.
     right_notes = [

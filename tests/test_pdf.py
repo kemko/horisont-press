@@ -236,6 +236,30 @@ class PrintEdition(unittest.TestCase):
                         (previous,) = page.search_for("Перрон")
                         self.assertAlmostEqual(second.y0 - previous.y1, 9, delta=1)
 
+    def test_fitting_one_pair_frees_space_for_the_next(self):
+        import pymupdf
+
+        blocks = [
+            Block("p", [Run("\n".join(["Начало."] * 17))]),
+            Block("figure", [Run("Станция\nПеррон")], images=["cover"]),
+            Block("figure", [Run("Площадь")], images=["cover"]),
+            Block("p", [Run("\n".join(["Продолжение."] * 21))]),
+            Block("figure", [Run("Общая подпись")], images=["cover", "cover"]),
+            Block("p", [Run("Конец. " * 450)]),
+        ]
+        story = replace(self.issue.articles[0], blocks=blocks)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "pairs.pdf"
+            pdf.write(replace(self.issue, articles=[story]), path)
+            with pymupdf.open(path) as doc:
+                page = doc[3]
+                images = [pymupdf.Rect(i["bbox"]) for i in page.get_image_info()]
+                self.assertEqual(
+                    [r.x0 > page.rect.width / 2 for r in images], [False, False, True, True]
+                )
+                self.assertTrue(all(144 <= r.height < 180 for r in images))
+                self.assertGreater(page.search_for("Общая подпись")[0].y0, images[-1].y1)
+
     def test_shared_caption_fits_after_paragraph(self):
         import pymupdf
 
