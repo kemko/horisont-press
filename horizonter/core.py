@@ -299,7 +299,7 @@ def listings(blocks):
 
 
 def italic_passages(blocks):
-    """Mark the start of a run of italic paragraphs and separate it from later prose."""
+    """Keep paragraph indents across a passage of italics and its closing gap."""
 
     def italic(block):
         return block.kind == "p" and all(r.italic for r in block.runs if r.text.strip())
@@ -307,12 +307,18 @@ def italic_passages(blocks):
     count = 0
     for i, block in enumerate(blocks):
         if italic(block):
-            if not count and i + 1 < len(blocks) and italic(blocks[i + 1]):
-                block = replace(block, starts_italic_passage=True)
+            if (
+                i
+                and blocks[i - 1].kind == "subheading"
+                and i + 1 < len(blocks)
+                and italic(blocks[i + 1])
+            ):
+                block = replace(block, indent=True)
             count += 1
         else:
             if count >= 2 and block.kind == "p":
                 yield Block("space")
+                block = replace(block, indent=True)
             count = 0
         yield block
 

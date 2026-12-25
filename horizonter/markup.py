@@ -137,8 +137,8 @@ class Markup:
                 if end_anchor:
                     body += f'<span class="paragraph-end" id="{end_anchor}"></span>'
                 classes = block.kind
-                if block.starts_italic_passage:
-                    classes += " italic-start"
+                if block.indent:
+                    classes += " indent"
                 if block.kind == "p" and block.runs:
                     # Reading lists open with the URL, bibliographies close with it.
                     if any(r.link and "://" in r.text for r in (block.runs[0], block.runs[-1])):

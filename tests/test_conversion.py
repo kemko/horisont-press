@@ -135,14 +135,17 @@ class Conversion(unittest.TestCase):
         parse_article(
             self.story,
             page(
-                "<p><em>А</em></p><p>Б</p><p><em>В</em></p><p><i>Г</i></p><p>Д</p>"
+                "<p><em>А</em></p><p>Б</p><h5>Раздел</h5>"
+                "<p><em>В</em></p><p><i>Г</i></p><p>Д</p>"
                 "<p><i>Е</i></p><p><i>Ж</i></p><br><p>З</p>"
             ),
         )
         self.assertEqual(
-            [b.text for b in self.story.blocks], ["А", "Б", "В", "Г", "", "Д", "Е", "Ж", "", "З"]
+            [b.text for b in self.story.blocks],
+            ["А", "Б", "Раздел", "В", "Г", "", "Д", "Е", "Ж", "", "З"],
         )
-        self.assertEqual([b.text for b in self.story.blocks if b.starts_italic_passage], ["В", "Е"])
+        # An explicit break before З still starts a new section without an indent.
+        self.assertEqual([b.text for b in self.story.blocks if b.indent], ["В", "Д"])
 
     def test_linked_image_and_inline_color(self):
         parse_article(

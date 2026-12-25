@@ -16,7 +16,7 @@ h3 {font-size:1.04em}
 .subtitle {font-size:1.1em; margin:.5em 0}
 .summary, .credit {font-style:italic; margin-top:1em}
 h2+p, h3+p, .flow>p:first-child, .stars+p, .space+p, figure+p, .quote, .center {text-indent:0}
-h3+.italic-start {text-indent:1.25em}
+.flow>p.indent {text-indent:1.25em}
 .stars, .center {text-align:center; text-indent:0}
 .stars {color:#982e22; letter-spacing:.3em}
 .space {height:1em; break-after:avoid}

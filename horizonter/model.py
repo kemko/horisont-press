@@ -30,7 +30,7 @@ class Block:
     children: list[Block] = field(default_factory=list)
     span: int = 1
     image_link: str = ""
-    starts_italic_passage: bool = False
+    indent: bool = False
 
     @property
     def text(self):
