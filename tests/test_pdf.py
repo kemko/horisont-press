@@ -103,6 +103,34 @@ class PrintEdition(unittest.TestCase):
         self.assertTrue(any("испытывала преимущественно" in row for row in rows), rows)
         self.assertTrue(any("и готова" in row for row in rows), rows)
 
+    def test_paragraph_gap_with_and_without_superscript(self):
+        import pymupdf
+
+        blocks = [
+            Block("p", [Run("Ветрено, ветрено, ветрено.")]),
+            Block("p", [Run("Слякотно, промозгло, бесприютно.\nИ не заметишь.")]),
+            Block("p", [Run("Малышка Papillon"), Run("1", script="sup"), Run(" не ела два дня.")]),
+            Block("p", [Run("Дальше " * 90)]),
+            Block(
+                "notes",
+                children=[Block("rule"), Block("p", [Run("1", script="sup"), Run(" Мотылёк.")])],
+            ),
+        ]
+        story = replace(self.issue.articles[0], blocks=blocks)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "spacing.pdf"
+            pdf.write(replace(self.issue, articles=[story]), path)
+            with pymupdf.open(path) as doc:
+                page = doc[3]
+                self.assertTrue(page.search_for("Мотылёк."))
+                first, second, line, third = (
+                    page.search_for(word)[0].y0
+                    for word in ("Ветрено,", "Слякотно,", "И не заметишь.", "Малышка")
+                )
+                self.assertAlmostEqual(line - second, 12.8, delta=0.01)
+                self.assertAlmostEqual(second - first, 16.4, delta=0.01)
+                self.assertAlmostEqual(third - line, second - first, delta=0.01)
+
     def test_hyphenation_at_paragraph_end(self):
         import pymupdf
 

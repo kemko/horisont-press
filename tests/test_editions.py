@@ -185,7 +185,12 @@ class Proof(unittest.TestCase):
             for end, continuation in (("никчемным", "парам,"), ("тоску", "сентенций,")):
                 overhang = poem.search_for(continuation)[0].x1 - poem.search_for(end)[0].x1
                 self.assertTrue(2 < overhang < 6, (continuation, overhang))
-            self.assertGreater(poem.search_for("По шхерам")[0].x0, 298)
+            # The entire poem can now fit on the left. Keep the last two
+            # lines together even when the ending flows into the right column.
+            ending = poem.search_for("По шхерам")[0]
+            last = poem.search_for("чешуи")[0]
+            self.assertEqual(ending.x0 > 298, last.x0 > 298)
+            self.assertAlmostEqual(last.y0 - ending.y0, 2 * 12.6, delta=0.1)
             photos = doc[doc.get_toc()[14][2] - 1].get_image_info()
             self.assertEqual(len(photos), 2)
             self.assertTrue(all(im["bbox"][0] > 298 for im in photos))
@@ -273,9 +278,11 @@ class Proof(unittest.TestCase):
                     for left, right in ((0, 298), (298, 596)):
                         col = page.get_text(clip=fitz.Rect(left, 51, right, 795))
                         self.assertFalse(re.search(r"(?:\*\s*){3,}$", col), page.number + 1)
+                    # Allow the same 4pt overhang into both 48pt page margins.
                     for x, y, r, b, t, *_ in page.get_text("words"):
                         self.assertTrue(
-                            x >= 45 and r <= 551 and y >= 18 and b <= 824, (page.number + 1, t)
+                            x >= 44 and r <= page.rect.width - 44 and y >= 18 and b <= 824,
+                            (n, page.number + 1, t),
                         )
                 expected = "".join(reading_text(a, True) for a in issue.articles)
                 self.assertTrue(

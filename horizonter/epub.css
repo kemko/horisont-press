@@ -2,6 +2,8 @@ body {font:1em/1.42 PT,Extra,serif; margin:4%; widows:2; orphans:2}
 a {color:inherit; text-decoration:underline; overflow-wrap:anywhere; word-wrap:break-word}
 .red {color:#cf2e2e}
 p {margin:0; text-align:justify; text-indent:1.25em; hyphens:auto; -epub-hyphens:auto}
+sup, sub {line-height:0}
+.p+.p, .quote+.quote {margin-top:.35em}
 header {margin:0 0 1.35em; border-bottom:1px solid #a28c76; padding-bottom:1em}
 header p, .credit, .note, .bold {text-indent:0; text-align:left}
 header p, h1, h2, h3, nav, .verse, .epigraph {hyphens:none}
@@ -24,6 +26,7 @@ h2+p, h3+p, .flow>p:first-child, .stars+p, .space+p, figure+p, .quote, .center {
 .verse p {padding-left:1.65em; text-indent:-1.65em; text-align:left; break-inside:avoid; margin:0}
 .epigraph {text-align:right; text-indent:0; margin-left:15%; break-inside:avoid}
 .quote {padding-left:.8em; border-left:2px solid #a28c76; text-align:left}
+.quote:has(+.quote) {margin-bottom:0}
 .notes {font-size:.9em; break-inside:avoid}
 .notes hr {width:26%; margin:.8em 0 .4em}
 .notes p {text-align:left; text-indent:0; margin-top:.3em; break-inside:avoid}

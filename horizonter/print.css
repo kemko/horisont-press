@@ -5,6 +5,7 @@
   --red: #911e17;
   --gray: #645e54;
   --rule: #b6a894;
+  --paragraph-gap: 3.6pt;
   color: var(--ink);
   font: 10.25pt/12.8pt PT, Extra, serif;
 }
@@ -157,10 +158,13 @@ article h1 .title-end { display: inline-block; max-width: 100% }
 .summary { font: italic 11.6pt/14.6pt PT; color: var(--gray); margin-top: 6pt }
 
 .p { text-align: justify }
+/* Raised and lowered characters must not add a second gap to the line. */
+sup, sub, .footnote::footnote-call { line-height: 0 }
+.p + .p { margin-top: var(--paragraph-gap) }
 .last-word { hyphenate-limit-chars: 6 2 4 }
 .flow > .p + .p, .flow > .bold + .p, .flow > .p.indent { text-indent: 13pt }
 /* Recommendations: give each address a line, keeping any comma with its URL. */
-.flow:has(> .reference:first-child) > .p { text-indent: 0; margin-top: 1.5pt }
+.flow:has(> .reference:first-child) > .p { text-indent: 0 }
 .flow:has(> .reference:first-child) .url { letter-spacing: -.13pt }
 .flow:has(> .reference:first-child) > .reference > .url ~ .url::before {
   content: "\A";
@@ -175,7 +179,6 @@ article h1 .title-end { display: inline-block; max-width: 100% }
 .flow:not(:has(> .reference:first-child)) > .p:has(.url) { text-align: left }
 .flow:not(:has(> .reference:first-child)) > .reference:is(:has(+ .reference), .reference + .reference) {
   font: 9.2pt/11pt PTS, PT, Extra;
-  margin-top: 2pt;
   text-indent: 0;
   break-inside: avoid;
 }
@@ -217,7 +220,7 @@ hr { border: none; border-top: .6pt solid var(--rule); width: 35%; margin: 9pt a
 .verse p:first-child, .verse p:nth-last-child(2) { break-after: avoid }
 .quote { padding-left: 9pt; border-left: 1pt solid var(--rule); font-size: 10.1pt; line-height: 12.8pt }
 .quote:has(+ .quote) { margin-bottom: 0 }
-.quote + .quote { margin-top: 0; padding-top: 3pt }
+.quote + .quote { margin-top: 0; padding-top: var(--paragraph-gap) }
 
 /* Illustrations, book notices and newspaper inserts */
 .paragraph-end { display: inline-block; vertical-align: bottom }
