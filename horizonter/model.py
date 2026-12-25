@@ -57,6 +57,10 @@ class Article:
     def label(self):
         return (self.author.rstrip(".") + ". " if self.author else "") + self.title
 
+    @property
+    def is_book_compass(self) -> bool:
+        return self.title.partition(":")[0].strip().casefold() == "книжный компас"
+
     def walk(self):
         for block in self.subtitles + self.blocks:
             yield from block.walk()

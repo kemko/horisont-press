@@ -339,7 +339,7 @@ def parse_article(article, data, *, correction=None):
         nodes[nav].drop_tree()
         nodes = nodes[nav + 1 :]
     blocks = [b for e in nodes for b in classify(e, article.url)]
-    if article.title.lower().startswith("книжный компас"):
+    if article.is_book_compass:
         article.blocks = list(listings(blocks))
     else:
         # A small house advert following the film column is one indivisible unit.

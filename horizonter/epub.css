@@ -39,6 +39,9 @@ figcaption {font-size:.87em; font-style:italic; line-height:1.32; margin-top:.45
 .ad {border:1px solid #a28c76; padding:.75em; text-align:left; font-size:.95em}
 .ad figure {margin:.25em 0 .7em}
 .ad img {max-height:68vh}
+.book-compass > .poster {padding:0}
+.book-compass > .poster figure, .book-compass > .poster img {margin:0}
+.book-compass > .poster img {width:100%; max-height:none}
 .ad.copy img {max-width:55%; max-height:18em}
 .ad.copy figcaption {text-align:left; font-size:1em}
 .ad.copy figure {break-inside:auto; page-break-inside:auto}

@@ -253,6 +253,8 @@ figcaption { margin-top: 5pt; font: italic 9.4pt/11.7pt PT; text-align: center; 
 .ad figure { margin: 0 }
 .ad p + figure { margin-top: 4pt }
 .ad img { max-height: 310pt }
+.book-compass > .poster { padding: 0 }
+.book-compass > .poster img { width: 100%; max-height: none }
 .ad.copy img { max-height: 118pt; margin-bottom: 6pt }
 .ad p, .ad figcaption { text-align: left; font: inherit; color: inherit; text-indent: 0; margin: 3pt 0 0 }
 .ad .heading, .ad .subheading { color: var(--red); text-align: center }

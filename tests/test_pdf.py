@@ -229,6 +229,46 @@ class PrintEdition(unittest.TestCase):
         self.assertIn('<section class="notes">', html)
         self.assertNotIn('class="footnote"', html)
 
+    def test_only_book_compass_posters_fill_the_frame(self):
+        import pymupdf
+
+        link = "https://example.org/book/"
+        poster = Block("figure", images=["cover"], image_link=link)
+        blocks = [
+            Block("advert", children=[poster]),
+            Block("advert", children=[replace(poster, image_link="")]),
+            Block("advert", children=[replace(poster, runs=[Run("Описание")])]),
+        ]
+        books = replace(
+            self.issue.articles[0], title="Книжный компас: информация для читателей", blocks=blocks
+        )
+        other = replace(
+            self.issue.articles[1], title="Книжный компас путешественника", blocks=blocks
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "books.pdf"
+            pdf.write(replace(self.issue, articles=[books, other]), path)
+            with pymupdf.open(path) as doc:
+                for page, compass in ((doc[3], True), (doc[4], False)):
+                    images = [pymupdf.Rect(i["bbox"]) for i in page.get_image_info()]
+                    self.assertEqual(len(images), 3)
+                    for i, image in enumerate(images):
+                        box = min(
+                            (d["rect"] for d in page.get_drawings() if d["rect"].contains(image)),
+                            key=lambda r: r.get_area(),
+                        )
+                        if compass and i < 2:
+                            for gap in image - box:
+                                self.assertAlmostEqual(abs(gap), 0.6, delta=0.01)
+                        else:
+                            self.assertGreater(image.x0 - box.x0, 6)
+                    self.assertTrue(
+                        any(
+                            area.get("uri") == link and area["from"].intersects(images[0])
+                            for area in page.get_links()
+                        )
+                    )
+
     def test_figure_spacing_at_column_end(self):
         import pymupdf
 

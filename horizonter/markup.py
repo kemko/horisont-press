@@ -58,9 +58,10 @@ class Markup:
         if article.summary:
             head += f'<p class="summary">{escape(prose(article.summary))}</p>'
         parts = [f"<header>{head}</header>"]
+        flow = "flow book-compass" if article.is_book_compass else "flow"
         for insert, blocks in groupby(article.blocks, lambda b: b.kind == "insert"):
             body = self._body(blocks, article)
-            parts.append(body if insert else f'<div class="flow">{body}</div>')
+            parts.append(body if insert else f'<div class="{flow}">{body}</div>')
         return "".join(parts)
 
     def _body(self, blocks, article):
@@ -164,7 +165,11 @@ class Markup:
         return f'<figure{figure_id} class="{style}">{"".join(pictures)}</figure>'
 
     def _advert(self, block: Block) -> str:
-        style = "ad copy" if any(c.text for c in block.children) else "ad"
+        style = "ad"
+        if any(c.text for c in block.children):
+            style += " copy"
+        elif len(block.children) == 1 and len(block.children[0].images) == 1:
+            style += " poster"
         parts = []
         for child in block.children:
             if child.kind in ("heading", "subheading"):
