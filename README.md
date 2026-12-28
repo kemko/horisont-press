@@ -35,6 +35,13 @@ Run `.venv/bin/python -m horisont_press --web --cache tmp` and open
 every five seconds and offers downloads when the build finishes. Use `--host` and
 `--port` to change the listening address. The form has no authentication.
 
+The home page always shows the form and clears the current selection in that
+browser session. A signed session cookie grants access to the status and files
+of the most recent submission. Tabs in the same session share this selection.
+After returning to the form or opening a private window, submit the issue again.
+The server reuses the running build or cached edition. Responses use
+`Cache-Control: private, no-store` so browsers and proxies do not cache them.
+
 - All responses, including PDF and EPUB downloads, carry `X-Robots-Tag: noindex`.
   The form and status pages also include a `noindex` robots meta tag.
   `/robots.txt` disallows crawling the entire site. Crawlers that respect this

@@ -61,6 +61,47 @@ class Web(unittest.TestCase):
         self.assertEqual(self.client.get("/issues/horisont-n-86").status_code, 404)
         self.build.assert_not_called()
 
+    def test_results_require_a_submission_in_each_browser(self):
+        other = self.app.test_client()
+        submitted = self.submit()
+        location = submitted.location
+        self.assertIn("Номер готов", self.result(location))
+        home = other.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn('name="url"', home.get_data(as_text=True))
+        self.assertNotIn("Номер готов", home.get_data(as_text=True))
+
+        unavailable = other.get(location)
+        self.assertEqual(unavailable.status_code, 404)
+        page = html.fromstring(unavailable.data)
+        self.assertEqual(page.xpath("//form/@action"), ["/"])
+        self.assertFalse(page.xpath('//a[@class="download"]'))
+        for path in (location + "/pdf", location + "/epub"):
+            with other.get(path) as response:
+                self.assertEqual(response.status_code, 404)
+        accepted = other.post(page.forms[0].action, data={"url": URL}, follow_redirects=True)
+        self.assertIn("Номер готов", accepted.get_data(as_text=True))
+
+        home = self.client.get("/")
+        self.assertIn('name="url"', home.get_data(as_text=True))
+        self.assertEqual(self.client.get(location).status_code, 404)
+        self.assertEqual(self.client.get(location + "/pdf").status_code, 404)
+        self.assertIn("Номер готов", other.get(location).get_data(as_text=True))
+        with other.get(location + "/pdf") as download:
+            self.assertEqual(download.data, self.files[1].read_bytes())
+        self.assertIn("Номер готов", self.result(self.submit().location))
+        self.build.assert_called_once()
+
+    def test_browser_responses_cannot_be_cached(self):
+        home = self.client.get("/")
+        submitted = self.submit()
+        location = submitted.location
+        self.result(location)
+        with self.client.get(location + "/epub") as download:
+            for response in (home, submitted, self.client.get(location), download):
+                self.assertTrue(response.cache_control.private)
+                self.assertTrue(response.cache_control.no_store)
+
     def test_share_one_active_build_and_serve_only_its_outputs(self):
         release = Event()
         self.addCleanup(release.set)
@@ -76,9 +117,13 @@ class Web(unittest.TestCase):
         self.assertEqual(self.submit().location, location)
         self.assertEqual(self.submit(URL.replace("86", "82")).status_code, 429)
         self.assertEqual(self.client.get(location).status_code, 202)
+        other = self.app.test_client()
+        self.assertEqual(other.get(location).status_code, 404)
+        self.assertEqual(other.post("/", data={"url": URL}, follow_redirects=True).status_code, 202)
         self.assertEqual(self.client.get(location + "/pdf").status_code, 404)
         release.set()
         html = self.result(location)
+        self.assertIn("Номер готов", other.get(location).get_data(as_text=True))
         for path in self.files:
             link = location + "/" + path.suffix[1:]
             self.assertIn(link, html)
@@ -145,6 +190,7 @@ class Web(unittest.TestCase):
         story.write_bytes(b"first edition")
         self.cache.session.get = Mock(return_value=Mock(status_code=200, content=b"corrected"))
         expiry = story.stat().st_mtime + 3600
+        other = self.app.test_client()
         with (
             patch("horisont_press.web.time", return_value=expiry - 20),
             patch("horisont_press.web_source.time.time", return_value=expiry - 20),
@@ -152,7 +198,8 @@ class Web(unittest.TestCase):
             location = self.submit().location
             self.result(location)
             self.assertEqual(self.files[0].read_bytes(), b"first edition")
-            self.submit()
+            self.assertEqual(other.post("/", data={"url": URL}).location, location)
+            self.assertEqual(other.get(location).status_code, 200)
             self.assertEqual(self.build.call_count, 1)
         clock.return_value += 20
         with (
@@ -162,6 +209,8 @@ class Web(unittest.TestCase):
             self.result(location)
             self.cache.session.get.assert_not_called()
             self.result(self.submit().location)
+            self.assertEqual(other.get(location).status_code, 404)
+            self.assertEqual(other.get(location + "/epub").status_code, 404)
         self.assertEqual(self.files[0].read_bytes(), b"corrected")
         self.assertEqual(self.build.call_count, 2)
 

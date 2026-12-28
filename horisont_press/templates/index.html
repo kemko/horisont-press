@@ -45,7 +45,7 @@
     <p><a href="{{ job.url }}">Оглавление на сайте журнала</a></p>
     <a href="{{ url_for('index') }}">К форме сборки</a>
   {% else %}
-    <form method="post">
+    <form method="post" action="{{ url_for('submit') }}">
       <label for="url">Ссылка на номер</label>
       <input id="url" type="url" name="url" required maxlength="2048" autocomplete="off"
              placeholder="https://astra-nova.org/issues/horisont/horisont-n-86/">

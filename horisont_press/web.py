@@ -1,12 +1,23 @@
 """Single-process web front end for the offline issue builder."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from secrets import token_bytes
 from threading import Lock, Thread
 from time import monotonic, time
 from urllib.parse import unquote
 
-from flask import Flask, Response, abort, redirect, render_template, request, send_file, url_for
+from flask import (
+    Flask,
+    Response,
+    abort,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
 
 from .web_source import ERROR_TTL, CachedHTTPError, issue_url
 
@@ -14,37 +25,48 @@ from .web_source import ERROR_TTL, CachedHTTPError, issue_url
 @dataclass(frozen=True)
 class Job:
     url: str
+    generation: int
     files: tuple[Path, ...] = ()
     expires_at: float = 0
+
+    def reusable(self):
+        return self.expires_at > time() and all(path.is_file() for path in self.files)
 
 
 def create_app(build_issue, cache):
     app = Flask(__name__, static_folder=None)
-    app.config["MAX_CONTENT_LENGTH"] = 8192
+    # The signing key and the in-memory jobs have the same lifetime.
+    app.config.update(
+        MAX_CONTENT_LENGTH=8192,
+        SECRET_KEY=token_bytes(32),
+        SESSION_COOKIE_NAME="horisont_session",
+        SESSION_COOKIE_SAMESITE="Lax",
+    )
     lock = Lock()
     jobs = {}
     active = None
     next_start = 0
 
-    def run(slug, url):
+    def run(slug, job):
         nonlocal active
         cache.begin_build()
         try:
-            files = tuple(build_issue(url, cache=cache))
-            result = Job(url, files, cache.expires_at)
+            files = tuple(build_issue(job.url, cache=cache))
+            result = replace(job, files=files, expires_at=cache.expires_at)
         except CachedHTTPError as error:
-            app.logger.warning("Failed to build %s: %s", url, error)
-            result = Job(url, expires_at=cache.expires_at)
+            app.logger.warning("Failed to build %s: %s", job.url, error)
+            result = replace(job, expires_at=cache.expires_at)
         except Exception:
-            app.logger.exception("Failed to build %s", url)
-            result = Job(url, expires_at=time() + ERROR_TTL)
+            app.logger.exception("Failed to build %s", job.url)
+            result = replace(job, expires_at=time() + ERROR_TTL)
         with lock:
             jobs[slug] = result
             active = None
 
     @app.after_request
-    def prevent_indexing(response):
+    def response_headers(response):
         response.headers["X-Robots-Tag"] = "noindex"
+        response.headers["Cache-Control"] = "private, no-store"
         return response
 
     @app.get("/robots.txt")
@@ -53,6 +75,7 @@ def create_app(build_issue, cache):
 
     @app.get("/")
     def index():
+        session.pop("job", None)
         return render_template("index.html")
 
     @app.post("/")
@@ -66,31 +89,37 @@ def create_app(build_issue, cache):
             ), 400
 
         slug = unquote(url.rstrip("/").split("/")[-1])
-        location = url_for("status", slug=slug)
         with lock:
             now = monotonic()
             job = jobs.get(slug)
-            if active == slug or (
-                job and job.expires_at > time() and all(p.is_file() for p in job.files)
-            ):
-                return redirect(location, 303)
-            if active or now < next_start:
-                return render_template(
-                    "index.html", error="Сервер занят. Попробуйте чуть позже."
-                ), 429
-            # One shared download budget. Never enqueue work behind an active build.
-            active = slug
-            next_start = now + 10
-            jobs[slug] = Job(url)
-            Thread(target=run, args=(slug, url), daemon=True).start()
-        return redirect(location, 303)
+            if not job or (active != slug and not job.reusable()):
+                if active or now < next_start:
+                    return render_template(
+                        "index.html", error="Сервер занят. Попробуйте чуть позже."
+                    ), 429
+                # One shared download budget. Never enqueue work behind an active build.
+                active = slug
+                next_start = now + 10
+                job = Job(url, generation=job.generation + 1 if job else 1)
+                jobs[slug] = job
+                Thread(target=run, args=(slug, job), daemon=True).start()
+            session["job"] = (slug, job.generation)
+        return redirect(url_for("status", slug=slug), 303)
+
+    def submitted_job(slug):
+        with lock:
+            job = jobs.get(slug)
+        if job and session.get("job") == (slug, job.generation):
+            return job
+        return None
 
     @app.get("/issues/<slug>")
     def status(slug):
-        with lock:
-            job = jobs.get(slug)
+        job = submitted_job(slug)
         if not job:
-            abort(404)
+            return render_template(
+                "index.html", error="Сборка недоступна в этой сессии. Укажите ссылку на номер."
+            ), 404
         pending = not job.expires_at
         remaining = max(0, job.expires_at - time())
         return render_template(
@@ -99,12 +128,12 @@ def create_app(build_issue, cache):
 
     @app.get("/issues/<slug>/<fmt>")
     def download(slug, fmt):
-        with lock:
-            job = jobs.get(slug)
-        if job:
-            for path in job.files:
-                if path.suffix == "." + fmt and path.is_file():
-                    return send_file(path, as_attachment=True)
+        job = submitted_job(slug)
+        if not job:
+            abort(404)
+        for path in job.files:
+            if path.suffix == "." + fmt and path.is_file():
+                return send_file(path, as_attachment=True)
         abort(404)
 
     return app
