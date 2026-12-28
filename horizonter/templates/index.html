@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if pending %}<meta http-equiv="refresh" content="5">{% endif %}
+  <title>Горизонт · Сборка журнала</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; color: #172b37; background: #f9f6ee; font: 1.06rem/1.55 system-ui, sans-serif }
+    main { max-width: 42rem; margin: 12vh auto; padding: 0 1.3rem }
+    header { border-block: 1px solid; margin-bottom: 2rem; padding: .7rem 0 }
+    h1 { margin: 0; font: bold clamp(3rem, 11vw, 5.5rem)/1 Georgia, serif; letter-spacing: -.04em }
+    header small { letter-spacing: .14em; text-transform: uppercase; font-size: .72rem }
+    label { font-weight: 600 }
+    input { width: 100%; font: inherit; padding: .8rem; border: 1px solid #72808a; margin: .6rem 0; border-radius: .25rem }
+    button, .download { display: inline-block; font: inherit; font-weight: 600; padding: .7rem 1.3rem;
+      background: #a3311e; color: white; border: none; border-radius: .25rem; cursor: pointer; text-decoration: none }
+    button:hover, .download:hover { background: #802413 }
+    a { color: inherit; overflow-wrap: anywhere }
+    [role=alert] { color: #972a1a }
+    p { margin: .6rem 0 1.4rem }
+  </style>
+</head>
+<body>
+<main>
+  <header><h1>Горизонт</h1><small>Журнал для чтения офлайн</small></header>
+  {% if job %}
+    {% if pending %}
+      <h2>Собираем номер…</h2>
+      <p>Это может занять несколько минут. Страница обновится автоматически.</p>
+    {% elif not job.files %}
+      <p role="alert">Не удалось собрать номер. Проверьте ссылку.
+        {% if remaining %}Повторить попытку можно через {{ remaining|round(0, 'ceil')|int }} с.
+        {% else %}Можно повторить попытку.{% endif %}
+      </p>
+    {% else %}
+      <h2>Номер готов</h2>
+      {% for path in job.files %}
+        {% set fmt = path.suffix[1:] %}
+        <a class="download" href="{{ url_for('download', slug=slug, fmt=fmt) }}">Скачать {{ fmt|upper }}</a>
+      {% endfor %}
+    {% endif %}
+    <p><a href="{{ job.url }}">Оглавление на сайте журнала</a></p>
+    <a href="{{ url_for('index') }}">К форме сборки</a>
+  {% else %}
+    <form method="post">
+      <label for="url">Ссылка на номер</label>
+      <input id="url" type="url" name="url" required maxlength="2048" autocomplete="off"
+             placeholder="https://astra-nova.org/issues/horisont/horisont-n-86/">
+      {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+      <p>Скопируйте адрес оглавления из раздела <a href="https://astra-nova.org/issues/horisont/">«Горизонт»</a> на сайте «Астра Нова».</p>
+      <button type="submit">Собрать номер</button>
+    </form>
+  {% endif %}
+</main>
+</body>
+</html>

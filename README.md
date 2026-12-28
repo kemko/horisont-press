@@ -20,14 +20,59 @@ The example writes `output/epub/horizont-86.epub` and `output/pdf/horizont-86.pd
 | --- | --- |
 | `--format epub` or `--format pdf` | Build one edition. The default builds both. |
 | `-o DIRECTORY` | Change the root containing the two output directories. |
-| `--cache DIRECTORY` | Change the URL-keyed HTTP cache, which defaults to `.cache` in the current directory. |
-| `--offline` | Use only cached pages and images. A missing resource stops the build. |
+| `--cache DIRECTORY` | Choose a cache directory. Online builds reuse downloaded files for one hour. The CLI defaults to `.cache` in the current directory. |
+| `--offline` | Use only cached pages and images, even if older than one hour. A missing resource stops the build. |
 | `--refresh` | Fetch all resources again after an editorial update. |
 | `--no-optimize-images` | Skip optional image optimization and retain embedded previews. |
 
 The command stages all requested outputs before replacing existing files. Use `--refresh` if a cached response is stale or malformed. External references, purchase links and videos remain clickable web links. The editions can be read without fetching any assets.
 
+## Web server
+
+Run `.venv/bin/python -m horizonter --web --cache tmp` and open
+[127.0.0.1:8080](http://127.0.0.1:8080/). Paste an issue index such as
+`https://astra-nova.org/issues/horisont/horisont-n-86/`. The status page refreshes
+every five seconds and offers downloads when the build finishes. Use `--host` and
+`--port` to change the listening address. The form has no authentication.
+
+- Only HTTPS issue indexes under `astra-nova.org/issues/horisont/` are accepted,
+  including the older `n015` style and the Cyrillic slugs for issues 59 and 60.
+  Queries and fragments are dropped. Repeated slashes, case, percent escapes and
+  trailing slashes normalize to a single key. Article links cannot start a build.
+- In web mode `--cache` defaults to `tmp/` in the working directory. All downloaded
+  HTML and images stay on disk across restarts. Use `--offline --cache .cache` to
+  reuse the CLI cache without making network requests. Web mode rejects `--refresh`.
+- Linked resources and redirect targets may use any path on the same HTTPS
+  origin. The server downloads one resource at a time and never retries automatically.
+  After each download it picks a random pause of 100–200 ms. Cache hits skip the wait.
+- Run one server process. One build runs at a time, with at least ten seconds
+  between starts. Repeated submissions share a running build. Other submissions
+  receive HTTP 429 while busy.
+
+The web server caches each URL independently. Reading an entry or restarting
+the server does not reset its age.
+
+| Response | Reuse period |
+| --- | --- |
+| 200 with a nonempty body | 1 hour |
+| 301, 302, 303, 307 or 308 with a destination, and 304 | 10 minutes |
+| Other responses (including 4xx, 5xx, empty 200 and partial 206), timeouts and network failures | 1 minute |
+
+A 304 reuses the previous body if available. Without a body, the build fails
+until the status expires. The original file stays available for offline use.
+Each redirect hop has its own expiry and counts toward the download rate limit.
+
+A completed edition is reused until its first input expires. Submitting the
+issue again then rebuilds it, fetching only expired or missing resources.
+Opening the status page or downloading the last edition never starts a build.
+
 ## Docker
+
+For the web server, run `docker compose up --build -d` from the repository root.
+Open [127.0.0.1:8080](http://127.0.0.1:8080/) on the host. Compose publishes the
+port on loopback only. The named `data` volume keeps the source cache in `/data/tmp`
+and editions in `/data/output` across container replacements. Stop the server with
+`docker compose down` to retain the volume.
 
 After a successful push build on `master`, pull `ghcr.io/kemko/horizonter:latest` with
 `docker pull ghcr.io/kemko/horizonter:latest`. Use that image name in place of `horizonter`
@@ -55,7 +100,7 @@ Use `--no-optimize-images` to pass compatible JPEGs and PNGs to the exporters un
 
 ## Implementation
 
-- `download.py` retrieves the public HTML and images with four workers, timeouts, retries and persistent caching.
+- `download.py` retrieves HTML and images sequentially by default, with a random 100–200 ms pause between downloads, timeouts and persistent caching. The CLI also retries transient failures. Python callers can opt into parallel downloads with `Cache(directory, workers=4)` to skip the pause.
 - `core.py` reads the WordPress article body and contents headings. It removes site controls and scripts, follows the issue’s child links, and compares the collected text and image sequence against the source. It prefers displayed image paths because WordPress attachment metadata can point to older covers.
 - `images.py` prepares the shared assets and verifies each candidate against the decoded source.
 - `model.py` defines the shared issue, articles, blocks, styled runs and images. Use `collect(url, Cache(directory))` from `horizonter.core` with `Cache` from `horizonter.download`. Both exporters accept `write(issue, path)`.
