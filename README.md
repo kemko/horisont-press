@@ -42,21 +42,22 @@ every five seconds and offers downloads when the build finishes. Use `--host` an
 - In web mode `--cache` defaults to `tmp/` in the working directory. All downloaded
   HTML and images stay on disk across restarts. Use `--offline --cache .cache` to
   reuse the CLI cache without making network requests. Web mode rejects `--refresh`.
-- The web cache stores redirects and non-transient HTTP errors (including 403,
-  404 and 410) in separate `.http` files. Redirects may only lead to another
-  HTTPS URL on `astra-nova.org`. Each hop uses the same cache and rate limit.
-  A 304 reuses an existing body. Without a body it is recorded as an error.
-  These records persist until cleared. To retry a stale error or redirect,
-  remove its `.http` record from the cache (the filename is the SHA-256 hash
-  of the normalized URL) or start with a fresh cache directory.
+- Only HTTP 200 bodies are cached indefinitely. The web server stores redirects
+  and non-transient errors (including 403, 404 and 410) in separate `.http` files
+  for 30 minutes from the original response, even across restarts. Cache hits
+  do not extend this period. The next lookup after expiry fetches a fresh response.
+  Redirects may only lead to another HTTPS URL on `astra-nova.org`. Each hop uses
+  the same cache and rate limit. A 304 reuses an existing body. Without a body
+  the 304 is cached as an error for 30 minutes.
 - Network failures, HTTP 408, 425, 429, 5xx and errors with `Retry-After`
   are transient and do not create persistent entries.
 - Run one server process. Linked resources may use any path on the same HTTPS
   origin. The server makes at most one request per second without automatic retries.
   One build runs at a time, with at least ten seconds between starts. Repeated
   submissions share the running build or its finished files until restart.
-  Other submissions receive HTTP 429 while busy. A failed issue can be retried
-  after five minutes. The status page itself never starts work.
+  Other submissions receive HTTP 429 while busy. Retry a failed issue when its
+  cached status expires, or after five minutes for other failures. The status
+  page itself never starts work.
 
 ## Docker
 

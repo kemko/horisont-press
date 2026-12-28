@@ -11,6 +11,7 @@ from .download import Cache
 
 ORIGIN = "https://astra-nova.org"
 PREFIX = "/issues/horisont/"
+STATUS_TTL = 30 * 60
 # Modern numbers, the early archive, and the two transitional WordPress slugs.
 ISSUE = re.compile(r"horisont-n-[1-9][0-9]{0,3}|n[0-9]{3}|горизонт-n-(?:959|1060)-2024")
 
@@ -50,6 +51,10 @@ def resource_url(url):
 class CachedHTTPError(requests.HTTPError):
     """A stored response cannot provide the requested resource."""
 
+    def __init__(self, message, *, expires_at):
+        super().__init__(message)
+        self.retry_after = max(0, expires_at - time.time())
+
 
 class WebCache(Cache):
     """Used by one build at a time. Only misses consume the request budget."""
@@ -64,21 +69,28 @@ class WebCache(Cache):
     def get(self, url):
         url = resource_url(url)
         visited = set()
+        expires_at = float("inf")
         while url not in visited and len(visited) < 10:
             visited.add(url)
             result = self._lookup(url)
             if isinstance(result, bytes):
                 return result
-            status, location = result
+            status, location, expiry = result
+            # A redirect may expire earlier than an error at its destination.
+            expires_at = min(expires_at, expiry)
             if status not in (301, 302, 303, 307, 308) or not location:
-                raise CachedHTTPError(f"HTTP {status} without usable content for {url}")
+                raise CachedHTTPError(
+                    f"HTTP {status} without usable content for {url}", expires_at=expires_at
+                )
             try:
                 url = resource_url(urljoin(url, location))
             except ValueError as exc:
-                raise CachedHTTPError(f"Invalid redirect for {url}") from exc
-        raise CachedHTTPError(f"Redirect loop or too many redirects for {url}")
+                raise CachedHTTPError(f"Invalid redirect for {url}", expires_at=expires_at) from exc
+        raise CachedHTTPError(
+            f"Redirect loop or too many redirects for {url}", expires_at=expires_at
+        )
 
-    def _lookup(self, url: str) -> bytes | tuple[int, str | None]:
+    def _lookup(self, url: str) -> bytes | tuple[int, str | None, float]:
         dest = self._cache_path(url)
         if dest.is_file():
             return dest.read_bytes()
@@ -87,14 +99,18 @@ class WebCache(Cache):
         # reusable even if its destination temporarily fails.
         record = dest.with_suffix(".http")
         if record.is_file():
-            status, location = json.loads(record.read_bytes())
-            return status, location
+            expires_at = record.stat().st_mtime + STATUS_TTL
+            if time.time() < expires_at:
+                status, location = json.loads(record.read_bytes())
+                return status, location, expires_at
+            if not self.offline:
+                record.unlink(missing_ok=True)
         if self.offline:
             raise FileNotFoundError(f"Missing from offline cache: {url}")
 
         response = self._fetch(url)
         status = response.status_code
-        if 200 <= status < 300 and status not in (204, 205):
+        if status == 200:
             if not response.content:
                 raise ValueError(f"Empty response for {url}")
             self._store(dest, response.content)
@@ -106,7 +122,7 @@ class WebCache(Cache):
             return dest.read_bytes()
         location = response.headers.get("Location")
         self._store(record, json.dumps([status, location]).encode())
-        return status, location
+        return status, location, record.stat().st_mtime + STATUS_TTL
 
     def _fetch(self, url):
         if (delay := self.next_request - time.monotonic()) > 0:

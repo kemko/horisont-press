@@ -33,9 +33,10 @@ def create_app(build_issue):
             result = Job(url, tuple(build_issue(url)))
         except Exception as error:
             app.logger.exception("Failed to build %s", url)
-            result = Job(
-                url, retry_at=monotonic() + 300, cached_error=isinstance(error, CachedHTTPError)
-            )
+            if isinstance(error, CachedHTTPError):
+                result = Job(url, retry_at=monotonic() + error.retry_after, cached_error=True)
+            else:
+                result = Job(url, retry_at=monotonic() + 300)
         with lock:
             jobs[slug] = result
             active = None

@@ -95,7 +95,7 @@ class SourceCache(unittest.TestCase):
         self.cache.session.get.assert_not_called()
 
     @patch("horizonter.web_source.time.sleep")
-    def test_persistent_errors_never_become_page_bodies(self, sleep):
+    def test_cached_errors_never_become_page_bodies(self, sleep):
         for status in (204, 301, 304, 400, 403, 404, 410, 451):
             with self.subTest(status=status):
                 url = URL + str(status)
@@ -113,6 +113,59 @@ class SourceCache(unittest.TestCase):
                     url, timeout=(12, 60), allow_redirects=False
                 )
                 self.cache.session.get.reset_mock()
+
+    @patch("horizonter.web_source.time.sleep")
+    def test_only_200_survives_thirty_minutes(self, sleep):
+        for status in (204, 206, 304, 403, 404, 410):
+            with self.subTest(status=status):
+                url = URL + str(status)
+                self.cache.session.get.return_value = Mock(
+                    status_code=status, headers={}, content=b"not a complete page"
+                )
+                with self.assertRaises(CachedHTTPError):
+                    self.cache.get(url)
+                record = self.cache._cache_path(url).with_suffix(".http")
+                start = record.stat().st_mtime
+                restarted = WebCache(self.directory)
+                restarted.session.get = Mock(return_value=Mock(status_code=200, content=b"ok"))
+                with patch("horizonter.web_source.time.time", return_value=start + 1799):
+                    with self.assertRaises(CachedHTTPError) as caught:
+                        restarted.get(url)
+                    self.assertEqual(caught.exception.retry_after, 1)
+                    restarted.session.get.assert_not_called()
+                with patch("horizonter.web_source.time.time", return_value=start + 1800):
+                    with self.assertRaises(FileNotFoundError):
+                        WebCache(self.directory, offline=True).get(url)
+                    self.assertEqual(restarted.get(url), b"ok")
+                    self.assertFalse(record.exists())
+                with patch("horizonter.web_source.time.time", return_value=start + 86400):
+                    self.assertEqual(restarted.get(url), b"ok")
+                restarted.session.get.assert_called_once()
+
+    @patch("horizonter.web_source.time.sleep")
+    def test_redirect_expires_independently_of_its_destination(self, sleep):
+        get = self.cache.session.get
+        get.side_effect = [
+            Mock(status_code=301, headers={"Location": "target/"}),
+            Mock(status_code=200, content=b"target"),
+            Mock(status_code=200, content=b"new page"),
+        ]
+        self.assertEqual(self.cache.get(URL), b"target")
+        start = self.cache._cache_path(URL).with_suffix(".http").stat().st_mtime
+        with patch("horizonter.web_source.time.time", return_value=start + 1799):
+            self.assertEqual(self.cache.get(URL), b"target")
+        with patch("horizonter.web_source.time.time", return_value=start + 1800):
+            self.assertEqual(self.cache.get(URL), b"new page")
+            self.assertEqual(self.cache.get(URL + "target/"), b"target")
+        self.assertEqual([c.args[0] for c in get.call_args_list], [URL, URL + "target/", URL])
+
+    def test_cli_does_not_persist_partial_responses_in_the_shared_cache(self):
+        cache = Cache(self.directory)
+        with patch.object(cache, "_session") as session:
+            session.return_value.get.return_value = Mock(status_code=206, content=b"partial")
+            cache.get(URL)
+        with self.assertRaises(FileNotFoundError):
+            WebCache(self.directory, offline=True).get(URL)
 
     def test_304_never_replaces_a_cached_body(self):
         def not_modified(*args, **kwargs):

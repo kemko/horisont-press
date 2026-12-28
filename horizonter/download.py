@@ -50,7 +50,8 @@ class Cache:
         response.raise_for_status()
         if not response.content:
             raise ValueError(f"Empty response for {url}")
-        self._store(dest, response.content)
+        if response.status_code == 200:
+            self._store(dest, response.content)
         return response.content
 
     def many(self, urls):

@@ -90,13 +90,20 @@ class Web(unittest.TestCase):
         self.assertIn("Номер готов", self.result(self.submit().location))
         self.assertEqual(self.build.call_count, 2)
 
-    def test_cached_error_does_not_suggest_a_timed_retry(self):
-        self.build.side_effect = CachedHTTPError("private detail")
+    @patch("horizonter.web.monotonic", return_value=100)
+    @patch("horizonter.web_source.time.time", return_value=1000)
+    def test_cached_error_retries_at_the_original_expiry(self, wall_clock, clock):
+        self.build.side_effect = [CachedHTTPError("private detail", expires_at=1090), self.files]
         with self.assertLogs(self.app.logger, level="ERROR"):
             html = self.result(self.submit().location)
-        self.assertIn("сохранён в кэше", html)
+        self.assertIn("сохранён в кэше на 30 минут", html)
         self.assertNotIn("через пять минут", html)
         self.assertNotIn("private detail", html)
+        clock.return_value += 89
+        self.submit()
+        self.assertEqual(self.build.call_count, 1)
+        clock.return_value += 1
+        self.assertIn("Номер готов", self.result(self.submit().location))
 
     def test_web_rejects_refresh_or_positional_url(self):
         for option in ("--refresh", URL):
