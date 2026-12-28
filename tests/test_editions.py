@@ -11,11 +11,11 @@ from zipfile import ZipFile
 from lxml import etree
 from PIL import Image, IptcImagePlugin
 
-from horizonter.core import collect
-from horizonter.download import Cache
+from horisont_press.core import collect
+from horisont_press.download import Cache
 
-ROOT = Path(os.getenv("HORIZONTER_OUTPUT", "output"))
-CACHE = Path(os.getenv("HORIZONTER_CACHE", ".cache"))
+ROOT = Path(os.getenv("HORISONT_PRESS_OUTPUT", "output"))
+CACHE = Path(os.getenv("HORISONT_PRESS_CACHE", ".cache"))
 
 
 def normalized(s):
@@ -34,7 +34,7 @@ def reading_text(a, printed):
 
 
 @unittest.skipUnless(
-    os.getenv("HORIZONTER_PROOF"), "requires both cached issues and check dependencies"
+    os.getenv("HORISONT_PRESS_PROOF"), "requires both cached issues and check dependencies"
 )
 class Proof(unittest.TestCase):
     @classmethod

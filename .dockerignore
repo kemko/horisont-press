@@ -1,5 +1,5 @@
 *
 !README.md
 !pyproject.toml
-!horizonter/
-horizonter/**/__pycache__/
+!horisont_press/
+horisont_press/**/__pycache__/

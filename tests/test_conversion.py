@@ -7,11 +7,11 @@ from zipfile import ZIP_STORED, ZipFile
 from lxml import etree
 from PIL import Image
 
-from horizonter.__main__ import build
-from horizonter.core import collect, parse_article
-from horizonter.download import Cache
-from horizonter.markup import Markup, prose
-from horizonter.model import Article, Run
+from horisont_press.__main__ import build
+from horisont_press.core import collect, parse_article
+from horisont_press.download import Cache
+from horisont_press.markup import Markup, prose
+from horisont_press.model import Article, Run
 
 URL = "https://example.org/issues/horisont/horisont-n-99/"
 

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from PIL import Image, PngImagePlugin
 
-from horizonter import images
+from horisont_press import images
 
 
 def encode(im, fmt, **options):
@@ -41,7 +41,7 @@ class Images(unittest.TestCase):
             self.assertEqual(check.info["icc_profile"], b"test profile")
             self.assertEqual(check.text["Copyright"], "Studio")
 
-    @patch("horizonter.images._jpegtran", return_value=None)
+    @patch("horisont_press.images._jpegtran", return_value=None)
     def test_embedded_preview_removed_without_external_tools(self, _tool):
         raw = encode(Image.new("RGB", (113, 75), "plum"), "JPEG", icc_profile=b"profile")
         caption = resource(1028, b"credit and caption")
@@ -61,7 +61,7 @@ class Images(unittest.TestCase):
         original = encode(Image.new("RGB", (80, 50), "white"), "PNG", compress_level=0)
         smaller = encode(Image.new("RGB", (80, 50), "black"), "PNG", optimize=True)
         for bad in (smaller, b"broken", original + b"larger"):
-            with self.subTest(data=len(bad)), patch("horizonter.images._png", return_value=bad):
+            with self.subTest(data=len(bad)), patch("horisont_press.images._png", return_value=bad):
                 self.assertEqual(images.asset(original, 2, "test").data, original)
 
     def test_orientation_applied_before_encoding(self):
