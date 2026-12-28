@@ -26,27 +26,24 @@ def _path(url):
         raise ValueError("Expected an Astra Nova HTTPS URL")
     path = unquote(parts.path, errors="strict")
     segments = [s for s in path.split("/") if s not in ("", ".")]
-    if ".." in segments or not path.isprintable() or any(c in path for c in "\\%?#"):
+    if ".." in segments or not path.isprintable() or "\\" in path:
         raise ValueError("Invalid path")
-    return "/" + "/".join(segments)
+    suffix = "/" if segments and path.endswith("/") else ""
+    return "/" + "/".join(segments) + suffix
 
 
 def issue_url(url):
-    path = _path(url).lower()
+    path = _path(url).rstrip("/").lower()
     if not path.startswith(PREFIX) or not ISSUE.fullmatch(path[len(PREFIX) :]):
         raise ValueError("Expected a Горизонт issue index")
     return ORIGIN + quote(path).lower() + "/"
 
 
 def resource_url(url):
-    path = _path(url)
-    if path.startswith("/wp-content/uploads/"):
-        # Upload filenames are case sensitive. WordPress page slugs are lowercase.
-        return ORIGIN + quote(path)
-    path = path.lower()
-    if not path.startswith(PREFIX) or not ISSUE.fullmatch(path[len(PREFIX) :].split("/")[0]):
-        raise ValueError("Unexpected resource outside an issue")
-    return ORIGIN + quote(path).lower() + "/"
+    # Keep arbitrary filenames and trailing slashes intact. WordPress uses
+    # lowercase percent escapes in article URLs in the existing CLI cache.
+    path = quote(_path(url), safe="/:@!$&'()*+,;=")
+    return ORIGIN + re.sub(r"%[0-9A-F]{2}", lambda m: m[0].lower(), path)
 
 
 class WebCache(Cache):

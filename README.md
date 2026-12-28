@@ -42,8 +42,8 @@ every five seconds and offers downloads when the build finishes. Use `--host` an
 - In web mode `--cache` defaults to `tmp/` in the working directory. All downloaded
   HTML and images stay on disk across restarts. Use `--offline --cache .cache` to
   reuse the CLI cache without making network requests. Web mode rejects `--refresh`.
-- Run one server process. It downloads only issue pages and uploads from the same
-  HTTPS origin, without redirects or automatic retries, at most once per second.
+- Run one server process. Linked resources may use any path on the same HTTPS
+  origin. The server makes at most one request per second without automatic retries.
   One build runs at a time, with at least ten seconds between starts. Repeated
   submissions share the running build or its finished files until restart.
   Other submissions receive HTTP 429 while busy. A failed issue can be retried

@@ -61,7 +61,7 @@ class SourceCache(unittest.TestCase):
     def test_persist_every_resource_and_throttle_only_misses(self, clock, sleep):
         image = "https://astra-nova.org/wp-content/uploads/A.jpg"
         urls = [URL, URL + "story/", image]
-        self.cache.many([*urls, URL + "story?ref=1", image + "?w=100"])
+        self.cache.many([*urls, URL + "story//?ref=1", image + "?w=100"])
         self.assertEqual([c.args[0] for c in self.cache.session.get.call_args_list], urls)
         self.assertEqual(sleep.call_count, 2)
         sleep.assert_called_with(1)
@@ -70,8 +70,23 @@ class SourceCache(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             offline.get(image.lower())
 
+    @patch("horizonter.web_source.time.sleep")
+    def test_resources_anywhere_on_the_same_origin(self, sleep):
+        urls = [
+            "https://astra-nova.org/",
+            "https://astra-nova.org/media/Cover%201.jpg",
+            "https://astra-nova.org/custom/Preview",
+            URL + "Illustration.PNG",
+            URL + "MixedCase/",
+        ]
+        self.cache.many(urls)
+        self.assertEqual([c.args[0] for c in self.cache.session.get.call_args_list], urls)
+        for url in urls:
+            with self.assertRaises(ValueError):
+                issue_url(url)
+
     def test_reject_unexpected_resources_and_redirects(self):
-        for url in ("https://other.org/file", "https://astra-nova.org/other", URL + "../"):
+        for url in ("https://other.org/file", "http://astra-nova.org/other", URL + "../"):
             with self.assertRaises(ValueError):
                 self.cache.get(url)
         self.cache.session.get.assert_not_called()
