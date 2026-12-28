@@ -51,6 +51,12 @@ every five seconds and offers downloads when the build finishes. Use `--host` an
 
 ## Docker
 
+For the web server, run `docker compose up --build -d` from the repository root.
+Open [127.0.0.1:8080](http://127.0.0.1:8080/) on the host. Compose publishes the
+port on loopback only. The named `data` volume keeps the source cache in `/data/tmp`
+and editions in `/data/output` across container replacements. Stop the server with
+`docker compose down` to retain the volume.
+
 After a successful push build on `master`, pull `ghcr.io/kemko/horizonter:latest` with
 `docker pull ghcr.io/kemko/horizonter:latest`. Use that image name in place of `horizonter`
 in the run command below. Private packages require a Docker login to `ghcr.io`.
