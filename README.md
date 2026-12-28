@@ -20,8 +20,8 @@ The example writes `output/epub/horizont-86.epub` and `output/pdf/horizont-86.pd
 | --- | --- |
 | `--format epub` or `--format pdf` | Build one edition. The default builds both. |
 | `-o DIRECTORY` | Change the root containing the two output directories. |
-| `--cache DIRECTORY` | Change the URL-keyed HTTP cache, which defaults to `.cache` in the current directory. |
-| `--offline` | Use only cached pages and images. A missing resource stops the build. |
+| `--cache DIRECTORY` | Choose a cache directory. Online builds reuse downloaded files for one hour. The CLI defaults to `.cache` in the current directory. |
+| `--offline` | Use only cached pages and images, even if older than one hour. A missing resource stops the build. |
 | `--refresh` | Fetch all resources again after an editorial update. |
 | `--no-optimize-images` | Skip optional image optimization and retain embedded previews. |
 
@@ -42,24 +42,29 @@ every five seconds and offers downloads when the build finishes. Use `--host` an
 - In web mode `--cache` defaults to `tmp/` in the working directory. All downloaded
   HTML and images stay on disk across restarts. Use `--offline --cache .cache` to
   reuse the CLI cache without making network requests. Web mode rejects `--refresh`.
-- Only HTTP 200 bodies are cached indefinitely. The web server stores redirects
-  and non-transient errors (including 403, 404 and 410) in separate `.http` files
-  for 30 minutes from the original response, even across restarts. Cache hits
-  do not extend this period. The next lookup after expiry fetches a fresh response.
-  Redirects may only lead to another HTTPS URL on `astra-nova.org`. Each hop uses
-  the same cache and rate limit. A 304 reuses an existing body. Without a body
-  the 304 is cached as an error for 30 minutes.
-- Network failures, HTTP 408, 425, 429, 5xx and errors with `Retry-After`
-  are transient and do not create persistent entries.
-- Run one server process. Linked resources may use any path on the same HTTPS
-  origin. The server downloads one resource at a time and waits at least
-  0.1 seconds after each request completes before starting the next one.
-  Cache hits skip the wait. Web mode disables automatic retries.
-  One build runs at a time, with at least ten seconds between starts. Repeated
-  submissions share the running build or its finished files until restart.
-  Other submissions receive HTTP 429 while busy. Retry a failed issue when its
-  cached status expires, or after five minutes for other failures. The status
-  page itself never starts work.
+- Linked resources and redirect targets may use any path on the same HTTPS
+  origin. The server downloads one resource at a time, waits at least 0.1 seconds
+  between downloads and never retries automatically. Cache hits skip the wait.
+- Run one server process. One build runs at a time, with at least ten seconds
+  between starts. Repeated submissions share a running build. Other submissions
+  receive HTTP 429 while busy.
+
+The web server caches each URL independently. Reading an entry or restarting
+the server does not reset its age.
+
+| Response | Reuse period |
+| --- | --- |
+| 200 with a nonempty body | 1 hour |
+| 301, 302, 303, 307 or 308 with a destination, and 304 | 10 minutes |
+| Other responses (including 4xx, 5xx, empty 200 and partial 206), timeouts and network failures | 1 minute |
+
+A 304 reuses the previous body if available. Without a body, the build fails
+until the status expires. The original file stays available for offline use.
+Each redirect hop has its own expiry and counts toward the download rate limit.
+
+A completed edition is reused until its first input expires. Submitting the
+issue again then rebuilds it, fetching only expired or missing resources.
+Opening the status page or downloading the last edition never starts a build.
 
 ## Docker
 

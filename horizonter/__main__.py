@@ -81,13 +81,15 @@ def main(argv=None):
             cache = WebCache(args.cache or Path("tmp"), offline=args.offline)
             build_issue = partial(
                 build,
-                cache=cache,
                 directory=args.output.resolve(),
                 formats=formats,
                 optimize_images=optimize,
             )
             serve(
-                create_app(build_issue), host=args.host, port=args.port, max_request_body_size=8192
+                create_app(build_issue, cache),
+                host=args.host,
+                port=args.port,
+                max_request_body_size=8192,
             )
             return 0
         cache = Cache(args.cache or Path(".cache"), offline=args.offline, refresh=args.refresh)

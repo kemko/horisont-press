@@ -13,6 +13,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 REQUEST_PAUSE = 0.1
+BODY_TTL = 60 * 60
 
 
 class Cache:
@@ -54,11 +55,16 @@ class Cache:
             f.write(content)
         Path(f.name).replace(dest)
 
+    def _body_expiry(self, dest):
+        if not dest.is_file():
+            return 0
+        return float("inf") if self.offline else dest.stat().st_mtime + BODY_TTL
+
     def get(self, url):
         if urlsplit(url).scheme not in ("http", "https"):
             raise ValueError(f"Unsupported URL: {url}")
         dest = self._cache_path(url)
-        if dest.exists() and not self.refresh:
+        if not self.refresh and self._body_expiry(dest) > time.time():
             return dest.read_bytes()
         if self.offline:
             raise FileNotFoundError(f"Missing from offline cache: {url}")

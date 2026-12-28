@@ -1,3 +1,4 @@
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -134,12 +135,15 @@ class SourceCache(unittest.TestCase):
                 self.cache.session.get.reset_mock()
 
     @patch("horizonter.download.time.sleep")
-    def test_only_200_survives_thirty_minutes(self, sleep):
-        for status in (204, 206, 304, 403, 404, 410):
+    def test_non_200_expiry_across_restarts(self, sleep):
+        for status in (200, 204, 206, 301, 304, 403, 404, 410, 425, 429, 500, 502, 503, 504):
             with self.subTest(status=status):
+                ttl = 600 if status == 304 else 60
                 url = URL + str(status)
                 self.cache.session.get.return_value = Mock(
-                    status_code=status, headers={}, content=b"not a complete page"
+                    status_code=status,
+                    headers={},
+                    content=b"" if status == 200 else b"not a complete page",
                 )
                 with self.assertRaises(CachedHTTPError):
                     self.cache.get(url)
@@ -147,18 +151,16 @@ class SourceCache(unittest.TestCase):
                 start = record.stat().st_mtime
                 restarted = WebCache(self.directory)
                 restarted.session.get = Mock(return_value=Mock(status_code=200, content=b"ok"))
-                with patch("horizonter.web_source.time.time", return_value=start + 1799):
-                    with self.assertRaises(CachedHTTPError) as caught:
+                with patch("horizonter.web_source.time.time", return_value=start + ttl - 1):
+                    with self.assertRaises(CachedHTTPError):
                         restarted.get(url)
-                    self.assertEqual(caught.exception.retry_after, 1)
+                    self.assertEqual(restarted.expires_at, start + ttl)
                     restarted.session.get.assert_not_called()
-                with patch("horizonter.web_source.time.time", return_value=start + 1800):
+                with patch("horizonter.web_source.time.time", return_value=start + ttl):
                     with self.assertRaises(FileNotFoundError):
                         WebCache(self.directory, offline=True).get(url)
                     self.assertEqual(restarted.get(url), b"ok")
                     self.assertFalse(record.exists())
-                with patch("horizonter.web_source.time.time", return_value=start + 86400):
-                    self.assertEqual(restarted.get(url), b"ok")
                 restarted.session.get.assert_called_once()
 
     @patch("horizonter.download.time.sleep")
@@ -171,12 +173,27 @@ class SourceCache(unittest.TestCase):
         ]
         self.assertEqual(self.cache.get(URL), b"target")
         start = self.cache._cache_path(URL).with_suffix(".http").stat().st_mtime
-        with patch("horizonter.web_source.time.time", return_value=start + 1799):
+        with patch("horizonter.web_source.time.time", return_value=start + 599):
             self.assertEqual(self.cache.get(URL), b"target")
-        with patch("horizonter.web_source.time.time", return_value=start + 1800):
+        with patch("horizonter.web_source.time.time", return_value=start + 600):
             self.assertEqual(self.cache.get(URL), b"new page")
             self.assertEqual(self.cache.get(URL + "target/"), b"target")
         self.assertEqual([c.args[0] for c in get.call_args_list], [URL, URL + "target/", URL])
+
+    def test_cli_refreshes_hour_old_bodies_unless_offline(self):
+        dest = self.cache._cache_path(URL)
+        dest.write_bytes(b"old")
+        expiry = dest.stat().st_mtime + 3600
+        cache = Cache(self.directory)
+        with patch.object(cache, "_session") as session:
+            session.return_value.get.return_value = Mock(status_code=200, content=b"updated")
+            with patch("horizonter.download.time.time", return_value=expiry - 1):
+                self.assertEqual(cache.get(URL), b"old")
+            with patch("horizonter.download.time.time", return_value=expiry):
+                self.assertEqual(Cache(self.directory, offline=True).get(URL), b"old")
+                self.assertEqual(self.cache._cache_path(URL).read_bytes(), b"old")
+                self.assertEqual(cache.get(URL), b"updated")
+            session.return_value.get.assert_called_once()
 
     def test_cli_does_not_persist_partial_responses_in_the_shared_cache(self):
         cache = Cache(self.directory)
@@ -231,32 +248,59 @@ class SourceCache(unittest.TestCase):
                 get.reset_mock()
 
     @patch("horizonter.download.time.sleep")
-    def test_network_failures_are_not_cached(self, sleep):
+    def test_network_failures_expire_after_a_minute(self, sleep):
         self.cache.session.get.side_effect = [
             requests.Timeout(),
             Mock(status_code=200, content=b"ok"),
         ]
-        with self.assertRaises(requests.Timeout):
+        with self.assertRaises(CachedHTTPError):
             self.cache.get(URL)
-        self.assertEqual(self.cache.get(URL), b"ok")
+        expiry = self.cache._cache_path(URL).with_suffix(".http").stat().st_mtime + 60
+        with (
+            patch("horizonter.web_source.time.time", return_value=expiry - 1),
+            self.assertRaises(CachedHTTPError),
+        ):
+            self.cache.get(URL)
+        with patch("horizonter.web_source.time.time", return_value=expiry):
+            self.assertEqual(self.cache.get(URL), b"ok")
 
     @patch("horizonter.download.time.sleep")
-    def test_transient_failure_retries_only_the_destination(self, sleep):
-        for status in (408, 425, 429, 500, 502, 503, 504, 413):
-            with self.subTest(status=status):
-                url = URL + str(status)
-                get = self.cache.session.get
-                get.side_effect = [
-                    Mock(status_code=308, headers={"Location": url + "/new"}),
-                    Mock(
-                        status_code=status, headers={"Retry-After": "60"} if status == 413 else {}
-                    ),
-                    Mock(status_code=200, content=b"ok"),
-                ]
-                with self.assertRaises(requests.HTTPError):
-                    self.cache.get(url)
-                self.assertEqual(self.cache.get(url), b"ok")
-                self.assertEqual(
-                    [c.args[0] for c in get.call_args_list], [url, url + "/new", url + "/new"]
-                )
-                get.reset_mock()
+    def test_304_reuses_old_body_for_ten_minutes(self, sleep):
+        get = self.cache.session.get
+        get.side_effect = [
+            Mock(status_code=200, content=b"old"),
+            Mock(status_code=304),
+            Mock(status_code=200, content=b"corrected"),
+        ]
+        self.assertEqual(self.cache.get(URL), b"old")
+        dest = self.cache._cache_path(URL)
+        start = dest.stat().st_mtime
+        with patch("horizonter.web_source.time.time", return_value=start + 3599):
+            self.assertEqual(self.cache.get(URL), b"old")
+            get.assert_called_once()
+        with patch("horizonter.web_source.time.time", return_value=start + 3600):
+            self.assertEqual(self.cache.get(URL), b"old")
+        self.assertEqual(get.call_count, 2)
+        self.assertEqual(dest.stat().st_mtime, start)
+        record = dest.with_suffix(".http")
+        os.utime(record, (start + 3600, start + 3600))
+        expiry = record.stat().st_mtime + 600
+        with patch("horizonter.web_source.time.time", return_value=expiry - 1):
+            self.assertEqual(self.cache.get(URL), b"old")
+        with patch("horizonter.web_source.time.time", return_value=expiry):
+            self.assertEqual(self.cache.get(URL), b"corrected")
+        self.assertFalse(record.exists())
+
+    @patch("horizonter.download.time.sleep")
+    def test_failure_expires_before_the_redirect(self, sleep):
+        get = self.cache.session.get
+        get.side_effect = [
+            Mock(status_code=308, headers={"Location": URL + "new"}),
+            Mock(status_code=503),
+            Mock(status_code=200, content=b"ok"),
+        ]
+        with self.assertRaises(CachedHTTPError):
+            self.cache.get(URL)
+        with patch("horizonter.web_source.time.time", return_value=self.cache.expires_at):
+            self.assertEqual(self.cache.get(URL), b"ok")
+        self.assertEqual([c.args[0] for c in get.call_args_list], [URL, URL + "new", URL + "new"])

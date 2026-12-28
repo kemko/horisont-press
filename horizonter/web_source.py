@@ -7,11 +7,13 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 
 import requests
 
-from .download import Cache
+from .download import BODY_TTL, Cache
 
 ORIGIN = "https://astra-nova.org"
 PREFIX = "/issues/horisont/"
-STATUS_TTL = 30 * 60
+REDIRECTS = {301, 302, 303, 307, 308}
+METADATA_TTL = 10 * 60
+ERROR_TTL = 60
 # Modern numbers, the early archive, and the two transitional WordPress slugs.
 ISSUE = re.compile(r"horisont-n-[1-9][0-9]{0,3}|n[0-9]{3}|горизонт-n-(?:959|1060)-2024")
 
@@ -51,9 +53,11 @@ def resource_url(url):
 class CachedHTTPError(requests.HTTPError):
     """A stored response cannot provide the requested resource."""
 
-    def __init__(self, message, *, expires_at):
-        super().__init__(message)
-        self.retry_after = max(0, expires_at - time.time())
+
+def status_ttl(status, location):
+    if status == 304 or (status in REDIRECTS and location):
+        return METADATA_TTL
+    return ERROR_TTL
 
 
 class WebCache(Cache):
@@ -64,6 +68,11 @@ class WebCache(Cache):
         # No automatic retries, including on 429. The caller handles failed builds.
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": "Horizonter/1.0 (offline magazine reader)"})
+        self.begin_build()
+
+    def begin_build(self):
+        # Reuse a finished edition only while all of its inputs are fresh.
+        self.expires_at = float("inf") if self.offline else time.time() + BODY_TTL
 
     def _session(self):
         return self.session
@@ -71,57 +80,54 @@ class WebCache(Cache):
     def get(self, url):
         url = resource_url(url)
         visited = set()
-        expires_at = float("inf")
         while url not in visited and len(visited) < 10:
             visited.add(url)
-            result = self._lookup(url)
+            dest = self._cache_path(url)
+            result, expiry = self._lookup(url, dest)
+            self.expires_at = min(self.expires_at, expiry)
             if isinstance(result, bytes):
                 return result
-            status, location, expiry = result
-            # A redirect may expire earlier than an error at its destination.
-            expires_at = min(expires_at, expiry)
-            if status not in (301, 302, 303, 307, 308) or not location:
-                raise CachedHTTPError(
-                    f"HTTP {status} without usable content for {url}", expires_at=expires_at
-                )
+            status, location = result
+            if status == 304 and dest.is_file():
+                return dest.read_bytes()
+            if status not in REDIRECTS or not location:
+                reason = f"HTTP {status}" if status else "Network error"
+                raise CachedHTTPError(f"{reason} without usable content for {url}")
             try:
                 url = resource_url(urljoin(url, location))
             except ValueError as exc:
-                raise CachedHTTPError(f"Invalid redirect for {url}", expires_at=expires_at) from exc
-        raise CachedHTTPError(
-            f"Redirect loop or too many redirects for {url}", expires_at=expires_at
-        )
+                raise CachedHTTPError(f"Invalid redirect for {url}") from exc
+        raise CachedHTTPError(f"Redirect loop or too many redirects for {url}")
 
-    def _lookup(self, url: str) -> bytes | tuple[int, str | None, float]:
-        dest = self._cache_path(url)
-        if dest.is_file():
-            return dest.read_bytes()
+    def _lookup(self, url, dest) -> tuple[bytes | tuple[int, str | None], float]:
+        expiry = self._body_expiry(dest)
+        if time.time() < expiry:
+            return dest.read_bytes(), expiry
 
-        # Keep status records separate from raw CLI bodies. A redirect is
-        # reusable even if its destination temporarily fails.
+        # Retain stale bodies for offline builds and 304 responses. Keep their
+        # timestamps unchanged so a 304 renews them for only ten minutes.
         record = dest.with_suffix(".http")
         if record.is_file():
-            expires_at = record.stat().st_mtime + STATUS_TTL
-            if time.time() < expires_at:
-                status, location = json.loads(record.read_bytes())
-                return status, location, expires_at
-            if not self.offline:
-                record.unlink(missing_ok=True)
+            status, location = json.loads(record.read_bytes())
+            expiry = record.stat().st_mtime + status_ttl(status, location)
+            if time.time() < expiry:
+                return (status, location), expiry
         if self.offline:
             raise FileNotFoundError(f"Missing from offline cache: {url}")
 
-        response = self._fetch(url, allow_redirects=False)
-        status = response.status_code
-        if status == 200:
-            if not response.content:
-                raise ValueError(f"Empty response for {url}")
-            self._store(dest, response.content)
-            return response.content
-        if status >= 500 or status in (408, 425, 429) or "Retry-After" in response.headers:
-            raise requests.HTTPError(f"HTTP {status} for {url}", response=response)
-        # A 304 never replaces a body written while this request was in flight.
-        if status == 304 and dest.is_file():
-            return dest.read_bytes()
-        location = response.headers.get("Location")
+        try:
+            response = self._fetch(url, allow_redirects=False)
+        except requests.RequestException:
+            # A transport failure has no HTTP status. Never persist exception details.
+            status, location = 0, None
+        else:
+            status = response.status_code
+            if status == 200 and response.content:
+                self._store(dest, response.content)
+                record.unlink(missing_ok=True)
+                return response.content, self._body_expiry(dest)
+            location = response.headers.get("Location") if status in REDIRECTS else None
+
         self._store(record, json.dumps([status, location]).encode())
-        return status, location, record.stat().st_mtime + STATUS_TTL
+        expiry = record.stat().st_mtime + status_ttl(status, location)
+        return (status, location), expiry

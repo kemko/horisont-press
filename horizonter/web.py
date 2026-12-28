@@ -3,23 +3,22 @@
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock, Thread
-from time import monotonic
+from time import monotonic, time
 from urllib.parse import unquote
 
 from flask import Flask, abort, redirect, render_template, request, send_file, url_for
 
-from .web_source import CachedHTTPError, issue_url
+from .web_source import ERROR_TTL, CachedHTTPError, issue_url
 
 
 @dataclass(frozen=True)
 class Job:
     url: str
     files: tuple[Path, ...] = ()
-    retry_at: float = 0
-    cached_error: bool = False
+    expires_at: float = 0
 
 
-def create_app(build_issue):
+def create_app(build_issue, cache):
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 8192
     lock = Lock()
@@ -29,14 +28,16 @@ def create_app(build_issue):
 
     def run(slug, url):
         nonlocal active
+        cache.begin_build()
         try:
-            result = Job(url, tuple(build_issue(url)))
-        except Exception as error:
+            files = tuple(build_issue(url, cache=cache))
+            result = Job(url, files, cache.expires_at)
+        except CachedHTTPError as error:
+            app.logger.warning("Failed to build %s: %s", url, error)
+            result = Job(url, expires_at=cache.expires_at)
+        except Exception:
             app.logger.exception("Failed to build %s", url)
-            if isinstance(error, CachedHTTPError):
-                result = Job(url, retry_at=monotonic() + error.retry_after, cached_error=True)
-            else:
-                result = Job(url, retry_at=monotonic() + 300)
+            result = Job(url, expires_at=time() + ERROR_TTL)
         with lock:
             jobs[slug] = result
             active = None
@@ -60,9 +61,9 @@ def create_app(build_issue):
         with lock:
             now = monotonic()
             job = jobs.get(slug)
-            if active == slug or (job and job.files and all(p.is_file() for p in job.files)):
-                return redirect(location, 303)
-            if job and job.retry_at > now:
+            if active == slug or (
+                job and job.expires_at > time() and all(p.is_file() for p in job.files)
+            ):
                 return redirect(location, 303)
             if active or now < next_start:
                 return render_template(
@@ -81,9 +82,10 @@ def create_app(build_issue):
             job = jobs.get(slug)
         if not job:
             abort(404)
-        pending = not job.files and not job.retry_at
+        pending = not job.expires_at
+        remaining = max(0, job.expires_at - time())
         return render_template(
-            "index.html", job=job, slug=slug, pending=pending
+            "index.html", job=job, slug=slug, pending=pending, remaining=remaining
         ), 202 if pending else 200
 
     @app.get("/issues/<slug>/<fmt>")

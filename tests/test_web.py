@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 from horizonter.__main__ import main
 from horizonter.web import create_app
-from horizonter.web_source import CachedHTTPError
+from horizonter.web_source import WebCache
 
 URL = "https://astra-nova.org/issues/horisont/horisont-n-86/"
 
@@ -22,7 +22,8 @@ class Web(unittest.TestCase):
         for path in self.files:
             path.write_bytes(path.name.encode())
         self.build = Mock(return_value=self.files)
-        self.app = create_app(self.build)
+        self.cache = WebCache(Path(tmp.name) / "cache")
+        self.app = create_app(self.build, self.cache)
         self.client = self.app.test_client()
 
     def submit(self, url=URL):
@@ -50,7 +51,7 @@ class Web(unittest.TestCase):
         release = Event()
         self.addCleanup(release.set)
 
-        def build(url):
+        def build(url, cache):
             release.wait(5)
             return self.files
 
@@ -72,10 +73,11 @@ class Web(unittest.TestCase):
                 self.assertIn("attachment", download.headers["Content-Disposition"])
         self.assertEqual(self.client.get(location + "/html").status_code, 404)
         self.assertEqual(self.submit(URL.rstrip("/")).location, location)
-        self.build.assert_called_once_with(URL)
+        self.build.assert_called_once_with(URL, cache=self.cache)
 
     @patch("horizonter.web.monotonic", return_value=100)
-    def test_back_off_on_failures_and_allow_retry(self, clock):
+    @patch("horizonter.web.time", return_value=1000)
+    def test_back_off_on_failures_and_allow_retry(self, wall_clock, clock):
         self.build.side_effect = [ValueError("private detail"), self.files]
         with self.assertLogs(self.app.logger, level="ERROR"):
             location = self.submit().location
@@ -83,27 +85,70 @@ class Web(unittest.TestCase):
         self.assertIn("Не удалось", html)
         self.assertNotIn("private detail", html)
         self.assertEqual(self.submit(URL.replace("86", "82")).status_code, 429)
-        clock.return_value += 60
+        clock.return_value += 59
+        wall_clock.return_value += 59
         self.assertEqual(self.submit(URL + "?retry=1").location, location)
         self.assertEqual(self.build.call_count, 1)
-        clock.return_value += 300
+        clock.return_value += 1
+        wall_clock.return_value += 1
         self.assertIn("Номер готов", self.result(self.submit().location))
         self.assertEqual(self.build.call_count, 2)
 
     @patch("horizonter.web.monotonic", return_value=100)
-    @patch("horizonter.web_source.time.time", return_value=1000)
-    def test_cached_error_retries_at_the_original_expiry(self, wall_clock, clock):
-        self.build.side_effect = [CachedHTTPError("private detail", expires_at=1090), self.files]
-        with self.assertLogs(self.app.logger, level="ERROR"):
+    def test_cached_error_retries_at_the_original_expiry(self, clock):
+        def build(url, cache):
+            cache.get(url)
+            return self.files
+
+        self.cache.session.get = Mock(
+            side_effect=[Mock(status_code=404), Mock(status_code=200, content=b"published")]
+        )
+        self.build.side_effect = build
+        with self.assertLogs(self.app.logger, level="WARNING"):
             html = self.result(self.submit().location)
-        self.assertIn("сохранён в кэше на 30 минут", html)
-        self.assertNotIn("через пять минут", html)
-        self.assertNotIn("private detail", html)
-        clock.return_value += 89
-        self.submit()
-        self.assertEqual(self.build.call_count, 1)
-        clock.return_value += 1
-        self.assertIn("Номер готов", self.result(self.submit().location))
+        self.assertIn("Повторить попытку", html)
+        expiry = self.cache.expires_at
+        clock.return_value += 59
+        with patch("horizonter.web.time", return_value=expiry - 1):
+            self.submit()
+            self.assertEqual(self.build.call_count, 1)
+        with (
+            patch("horizonter.web.time", return_value=expiry),
+            patch("horizonter.web_source.time.time", return_value=expiry),
+        ):
+            self.assertIn("Номер готов", self.result(self.submit().location))
+        self.assertEqual(self.cache.session.get.call_count, 2)
+
+    @patch("horizonter.web.monotonic", return_value=100)
+    def test_ready_files_expire_with_the_oldest_input(self, clock):
+        def build(url, cache):
+            self.files[0].write_bytes(cache.get(url + "story/"))
+            return self.files
+
+        self.build.side_effect = build
+        story = self.cache._cache_path(URL + "story/")
+        story.write_bytes(b"first edition")
+        self.cache.session.get = Mock(return_value=Mock(status_code=200, content=b"corrected"))
+        expiry = story.stat().st_mtime + 3600
+        with (
+            patch("horizonter.web.time", return_value=expiry - 20),
+            patch("horizonter.web_source.time.time", return_value=expiry - 20),
+        ):
+            location = self.submit().location
+            self.result(location)
+            self.assertEqual(self.files[0].read_bytes(), b"first edition")
+            self.submit()
+            self.assertEqual(self.build.call_count, 1)
+        clock.return_value += 20
+        with (
+            patch("horizonter.web.time", return_value=expiry),
+            patch("horizonter.web_source.time.time", return_value=expiry),
+        ):
+            self.result(location)
+            self.cache.session.get.assert_not_called()
+            self.result(self.submit().location)
+        self.assertEqual(self.files[0].read_bytes(), b"corrected")
+        self.assertEqual(self.build.call_count, 2)
 
     def test_web_rejects_refresh_or_positional_url(self):
         for option in ("--refresh", URL):
