@@ -38,7 +38,7 @@ class Cache:
             return dest.read_bytes()
         if self.offline:
             raise FileNotFoundError(f"Missing from offline cache: {url}")
-        response = self._session().get(url, timeout=(12, 60))
+        response = self._fetch(url)
         response.raise_for_status()
         if not response.content:
             raise ValueError(f"Empty response for {url}")
@@ -47,7 +47,12 @@ class Cache:
         Path(f.name).replace(dest)
         return response.content
 
+    def _fetch(self, url):
+        return self._session().get(url, timeout=(12, 60))
+
     def many(self, urls):
         urls = list(dict.fromkeys(urls))
+        if self.workers == 1:
+            return {url: self.get(url) for url in urls}
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
             return dict(zip(urls, pool.map(self.get, urls), strict=True))
