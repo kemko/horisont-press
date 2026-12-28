@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -41,13 +42,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Collect a Horizont index and build offline reading files."
     )
-    parser.add_argument("url", help="Issue contents URL")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("url", nargs="?", help="Issue contents URL")
+    source.add_argument("--web", action="store_true", help="Serve the issue submission form")
+    parser.add_argument("--host", default="127.0.0.1", help="Web bind address (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8080, help="Web port (default: 8080)")
     parser.add_argument(
         "-o", "--output", type=Path, default=Path("output"), help="Output root (default: output)"
     )
     parser.add_argument("--format", choices=["both", *WRITERS], default="both")
     parser.add_argument(
-        "--cache", type=Path, default=Path(".cache"), help="Directory of cached HTTP responses"
+        "--cache", type=Path, help="HTTP cache directory (default: .cache, or tmp for --web)"
     )
     parser.add_argument(
         "--no-optimize-images",
@@ -60,12 +65,33 @@ def main(argv=None):
         "--refresh", action="store_true", help="Download fresh copies of all pages and images"
     )
     args = parser.parse_args(argv)
+    if args.web and args.refresh:
+        parser.error("--refresh is unavailable in web mode")
+    if args.web and not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+    formats = tuple(WRITERS) if args.format == "both" else [args.format]
+    optimize = not args.no_optimize_images
     try:
-        cache = Cache(args.cache, offline=args.offline, refresh=args.refresh)
-        formats = WRITERS.keys() if args.format == "both" else [args.format]
-        for path in build(
-            args.url, cache, args.output, formats, optimize_images=not args.no_optimize_images
-        ):
+        if args.web:
+            from waitress import serve
+
+            from .web import create_app
+            from .web_source import WebCache
+
+            cache = WebCache(args.cache or Path("tmp"), offline=args.offline)
+            build_issue = partial(
+                build,
+                cache=cache,
+                directory=args.output.resolve(),
+                formats=formats,
+                optimize_images=optimize,
+            )
+            serve(
+                create_app(build_issue), host=args.host, port=args.port, max_request_body_size=8192
+            )
+            return 0
+        cache = Cache(args.cache or Path(".cache"), offline=args.offline, refresh=args.refresh)
+        for path in build(args.url, cache, args.output, formats, optimize_images=optimize):
             print(path.resolve())
     except (ValueError, OSError, LxmlError, RequestException) as error:
         print(f"horizonter: {error}", file=sys.stderr)

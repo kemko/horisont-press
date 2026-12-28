@@ -9,6 +9,8 @@ description = "Offline PDF and EPUB editions of Astra Nova’s Горизонт"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+  "Flask>=3.1,<4",
+  "waitress>=3,<4",
   "lxml>=5,<7",
   "Pillow>=10,<14",
   "weasyprint>=70,<71",
@@ -25,7 +27,7 @@ horizonter = "horizonter.__main__:main"
 packages = ["horizonter", "horizonter.fonts"]
 
 [tool.setuptools.package-data]
-"horizonter" = ["*.css"]
+"horizonter" = ["*.css", "templates/*.html"]
 "horizonter.fonts" = ["*.ttf","*-OFL.txt"]
 
 [tool.ruff]

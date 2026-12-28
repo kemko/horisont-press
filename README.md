@@ -27,6 +27,28 @@ The example writes `output/epub/horizont-86.epub` and `output/pdf/horizont-86.pd
 
 The command stages all requested outputs before replacing existing files. Use `--refresh` if a cached response is stale or malformed. External references, purchase links and videos remain clickable web links. The editions can be read without fetching any assets.
 
+## Web server
+
+Run `.venv/bin/python -m horizonter --web --cache tmp` and open
+[127.0.0.1:8080](http://127.0.0.1:8080/). Paste an issue index such as
+`https://astra-nova.org/issues/horisont/horisont-n-86/`. The status page refreshes
+every five seconds and offers downloads when the build finishes. Use `--host` and
+`--port` to change the listening address. The form has no authentication.
+
+- Only HTTPS issue indexes under `astra-nova.org/issues/horisont/` are accepted,
+  including the older `n015` style and the Cyrillic slugs for issues 59 and 60.
+  Queries and fragments are dropped. Repeated slashes, case, percent escapes and
+  trailing slashes normalize to a single key. Article links cannot start a build.
+- In web mode `--cache` defaults to `tmp/` in the working directory. All downloaded
+  HTML and images stay on disk across restarts. Use `--offline --cache .cache` to
+  reuse the CLI cache without making network requests. Web mode rejects `--refresh`.
+- Run one server process. It downloads only issue pages and uploads from the same
+  HTTPS origin, without redirects or automatic retries, at most once per second.
+  One build runs at a time, with at least ten seconds between starts. Repeated
+  submissions share the running build or its finished files until restart.
+  Other submissions receive HTTP 429 while busy. A failed issue can be retried
+  after five minutes. The status page itself never starts work.
+
 ## Docker
 
 After a successful push build on `master`, pull `ghcr.io/kemko/horizonter:latest` with
