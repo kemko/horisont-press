@@ -59,21 +59,40 @@ class SourceCache(unittest.TestCase):
         self.cache = WebCache(self.directory)
         self.cache.session.get = Mock(return_value=Mock(content=b"page", status_code=200))
 
-    @patch("horizonter.web_source.time.sleep")
-    @patch("horizonter.web_source.time.monotonic", return_value=100)
+    @patch("horizonter.download.time.sleep")
+    @patch("horizonter.download.time.monotonic", return_value=100)
     def test_persist_every_resource_and_throttle_only_misses(self, clock, sleep):
         image = "https://astra-nova.org/wp-content/uploads/A.jpg"
         urls = [URL, URL + "story/", image]
         self.cache.many([*urls, URL + "story//?ref=1", image + "?w=100"])
         self.assertEqual([c.args[0] for c in self.cache.session.get.call_args_list], urls)
         self.assertEqual(sleep.call_count, 2)
-        sleep.assert_called_with(1)
+        self.assertAlmostEqual(sleep.call_args.args[0], 0.1)
         offline = WebCache(self.directory, offline=True)
         self.assertEqual(offline.many(urls), dict.fromkeys(urls, b"page"))
         with self.assertRaises(FileNotFoundError):
             offline.get(image.lower())
 
-    @patch("horizonter.web_source.time.sleep")
+    @patch("horizonter.download.time.sleep")
+    @patch("horizonter.download.time.monotonic")
+    def test_pause_starts_when_a_slow_request_finishes(self, clock, sleep):
+        for cache in (Cache(self.directory), self.cache):
+            with (
+                self.subTest(cache=type(cache).__name__),
+                patch.object(cache, "_session") as session,
+            ):
+                clock.side_effect = [10, 15, 15.04, 16, 17, 18]
+                session.return_value.get.return_value = Mock(content=b"ok", status_code=200)
+                url = URL + type(cache).__name__
+                cache.get(url)
+                cache.get(url)
+                cache.get(url + "/next")
+                cache.get(url + "/last")
+                sleep.assert_called_once()
+                self.assertAlmostEqual(sleep.call_args.args[0], 0.06)
+                sleep.reset_mock()
+
+    @patch("horizonter.download.time.sleep")
     def test_resources_anywhere_on_the_same_origin(self, sleep):
         urls = [
             "https://astra-nova.org/",
@@ -94,7 +113,7 @@ class SourceCache(unittest.TestCase):
                 self.cache.get(url)
         self.cache.session.get.assert_not_called()
 
-    @patch("horizonter.web_source.time.sleep")
+    @patch("horizonter.download.time.sleep")
     def test_cached_errors_never_become_page_bodies(self, sleep):
         for status in (204, 301, 304, 400, 403, 404, 410, 451):
             with self.subTest(status=status):
@@ -114,7 +133,7 @@ class SourceCache(unittest.TestCase):
                 )
                 self.cache.session.get.reset_mock()
 
-    @patch("horizonter.web_source.time.sleep")
+    @patch("horizonter.download.time.sleep")
     def test_only_200_survives_thirty_minutes(self, sleep):
         for status in (204, 206, 304, 403, 404, 410):
             with self.subTest(status=status):
@@ -142,7 +161,7 @@ class SourceCache(unittest.TestCase):
                     self.assertEqual(restarted.get(url), b"ok")
                 restarted.session.get.assert_called_once()
 
-    @patch("horizonter.web_source.time.sleep")
+    @patch("horizonter.download.time.sleep")
     def test_redirect_expires_independently_of_its_destination(self, sleep):
         get = self.cache.session.get
         get.side_effect = [
@@ -177,8 +196,9 @@ class SourceCache(unittest.TestCase):
         self.assertEqual(self.cache.get(URL), b"existing")
         self.assertEqual(WebCache(self.directory, offline=True).get(URL), b"existing")
 
-    @patch("horizonter.web_source.time.sleep")
-    def test_redirects_replay_offline_and_share_the_destination(self, sleep):
+    @patch("horizonter.download.time.sleep")
+    @patch("horizonter.download.time.monotonic", return_value=100)
+    def test_redirects_replay_offline_and_share_the_destination(self, clock, sleep):
         target = "https://astra-nova.org/Images/Cover.jpg"
         get = self.cache.session.get
         get.side_effect = [
@@ -196,7 +216,7 @@ class SourceCache(unittest.TestCase):
         self.assertEqual(sleep.call_count, 2)
         self.assertTrue(all(c.kwargs["allow_redirects"] is False for c in get.call_args_list))
 
-    @patch("horizonter.web_source.time.sleep")
+    @patch("horizonter.download.time.sleep")
     def test_external_and_circular_redirects_are_cached_but_not_followed(self, sleep):
         locations = ("//other.org/file", "http://astra-nova.org/file", "?loop")
         for i, location in enumerate(locations):
@@ -210,7 +230,7 @@ class SourceCache(unittest.TestCase):
                 get.assert_called_once_with(url, timeout=(12, 60), allow_redirects=False)
                 get.reset_mock()
 
-    @patch("horizonter.web_source.time.sleep")
+    @patch("horizonter.download.time.sleep")
     def test_network_failures_are_not_cached(self, sleep):
         self.cache.session.get.side_effect = [
             requests.Timeout(),
@@ -220,7 +240,7 @@ class SourceCache(unittest.TestCase):
             self.cache.get(URL)
         self.assertEqual(self.cache.get(URL), b"ok")
 
-    @patch("horizonter.web_source.time.sleep")
+    @patch("horizonter.download.time.sleep")
     def test_transient_failure_retries_only_the_destination(self, sleep):
         for status in (408, 425, 429, 500, 502, 503, 504, 413):
             with self.subTest(status=status):

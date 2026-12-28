@@ -1,5 +1,6 @@
 """Cache public web resources by URL. Never use WP attachment IDs for identity."""
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
@@ -11,14 +12,17 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+REQUEST_PAUSE = 0.1
+
 
 class Cache:
-    def __init__(self, directory, *, offline=False, refresh=False, workers=4):
+    def __init__(self, directory, *, offline=False, refresh=False, workers=1):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.offline = offline
         self.refresh = refresh
         self.workers = workers
+        self.next_request = 0.0
         self.local = local()
 
     def _session(self):
@@ -29,6 +33,18 @@ class Cache:
             for protocol in ("https://", "http://"):
                 s.mount(protocol, HTTPAdapter(max_retries=retries))
         return self.local.session
+
+    def _fetch(self, url, *, allow_redirects=True):
+        session = self._session()
+        if self.workers > 1:
+            # Explicit parallel mode is available to library callers.
+            return session.get(url, timeout=(12, 60), allow_redirects=allow_redirects)
+        if (delay := self.next_request - time.monotonic()) > 0:
+            time.sleep(delay)
+        try:
+            return session.get(url, timeout=(12, 60), allow_redirects=allow_redirects)
+        finally:
+            self.next_request = time.monotonic() + REQUEST_PAUSE
 
     def _cache_path(self, url):
         return self.directory / sha256(url.encode()).hexdigest()
@@ -46,7 +62,7 @@ class Cache:
             return dest.read_bytes()
         if self.offline:
             raise FileNotFoundError(f"Missing from offline cache: {url}")
-        response = self._session().get(url, timeout=(12, 60))
+        response = self._fetch(url)
         response.raise_for_status()
         if not response.content:
             raise ValueError(f"Empty response for {url}")

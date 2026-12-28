@@ -52,7 +52,9 @@ every five seconds and offers downloads when the build finishes. Use `--host` an
 - Network failures, HTTP 408, 425, 429, 5xx and errors with `Retry-After`
   are transient and do not create persistent entries.
 - Run one server process. Linked resources may use any path on the same HTTPS
-  origin. The server makes at most one request per second without automatic retries.
+  origin. The server downloads one resource at a time and waits at least
+  0.1 seconds after each request completes before starting the next one.
+  Cache hits skip the wait. Web mode disables automatic retries.
   One build runs at a time, with at least ten seconds between starts. Repeated
   submissions share the running build or its finished files until restart.
   Other submissions receive HTTP 429 while busy. Retry a failed issue when its
@@ -93,7 +95,7 @@ Use `--no-optimize-images` to pass compatible JPEGs and PNGs to the exporters un
 
 ## Implementation
 
-- `download.py` retrieves the public HTML and images with four workers, timeouts, retries and persistent caching.
+- `download.py` retrieves HTML and images sequentially by default, with a 0.1-second pause between downloads, timeouts and persistent caching. The CLI also retries transient failures. Python callers can opt into parallel downloads with `Cache(directory, workers=4)` to skip the pause.
 - `core.py` reads the WordPress article body and contents headings. It removes site controls and scripts, follows the issue’s child links, and compares the collected text and image sequence against the source. It prefers displayed image paths because WordPress attachment metadata can point to older covers.
 - `images.py` prepares the shared assets and verifies each candidate against the decoded source.
 - `model.py` defines the shared issue, articles, blocks, styled runs and images. Use `collect(url, Cache(directory))` from `horizonter.core` with `Cache` from `horizonter.download`. Both exporters accept `write(issue, path)`.

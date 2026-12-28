@@ -64,7 +64,9 @@ class WebCache(Cache):
         # No automatic retries, including on 429. The caller handles failed builds.
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": "Horizonter/1.0 (offline magazine reader)"})
-        self.next_request = 0.0
+
+    def _session(self):
+        return self.session
 
     def get(self, url):
         url = resource_url(url)
@@ -108,7 +110,7 @@ class WebCache(Cache):
         if self.offline:
             raise FileNotFoundError(f"Missing from offline cache: {url}")
 
-        response = self._fetch(url)
+        response = self._fetch(url, allow_redirects=False)
         status = response.status_code
         if status == 200:
             if not response.content:
@@ -123,9 +125,3 @@ class WebCache(Cache):
         location = response.headers.get("Location")
         self._store(record, json.dumps([status, location]).encode())
         return status, location, record.stat().st_mtime + STATUS_TTL
-
-    def _fetch(self, url):
-        if (delay := self.next_request - time.monotonic()) > 0:
-            time.sleep(delay)
-        self.next_request = time.monotonic() + 1
-        return self.session.get(url, timeout=(12, 60), allow_redirects=False)
