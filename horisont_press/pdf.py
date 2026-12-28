@@ -11,6 +11,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from .markup import Markup
 from .model import Issue
+from .progress import quiet
 
 STYLESHEET = Path(__file__).with_name("print.css")
 
@@ -187,7 +188,7 @@ def _photo_fits(proof):
                 yield {p.name: [h * (1 - percent / 100) for h in p.heights] for p in group}
 
 
-def _paginate(issue, render):
+def _paginate(issue, render, report):
     """Proof just the stories with a short final page, then regenerate the full TOC."""
     normal = render(issue, {})
     pages = _page_fractions(issue, normal)
@@ -202,6 +203,7 @@ def _paginate(issue, render):
     for style in ("tight", "compact"):
         if not candidates:
             break
+        report("Верстаем PDF", "проверяем переносы между страницами")
         trial = replace(issue, articles=candidates)
         proof = render(trial, {a.url: style for a in candidates})
         # A shorter proof is unusable if a note was pushed onto the next page.
@@ -223,12 +225,16 @@ def _paginate(issue, render):
         for name, rect in page.anchors.items()
         if name.startswith("verse-") and rect[3] - rect[1] > 24
     }
-    proof = render(issue, layouts, wrapped=wrapped) if layouts or wrapped else normal
+    proof = normal
+    if layouts or wrapped:
+        report("Верстаем PDF", "обновляем разбивку на страницы")
+        proof = render(issue, layouts, wrapped=wrapped)
     fits = list(_photo_fits(proof))
     # Reflow can move a later series. Drop unsuccessful reductions and recheck.
     photos = {}
     tried = set()
     while fits:
+        report("Верстаем PDF", "размещаем иллюстрации")
         trial = {k: v for fit in fits for k, v in fit.items()}
         tried.update(trial)
         candidate = render(issue, layouts, wrapped=wrapped, photos=trial)
@@ -258,10 +264,14 @@ def _paginate(issue, render):
         for name, rect in page.anchors.items()
         if name.startswith("call-") and rect[0] > page.width / 2
     ]
-    return render(issue, layouts, right_notes, wrapped, photos) if right_notes else proof
+    if right_notes:
+        report("Верстаем PDF", "выравниваем сноски")
+        proof = render(issue, layouts, right_notes, wrapped, photos)
+    return proof
 
 
-def write(issue: Issue, path: Path) -> None:
+def write(issue: Issue, path: Path, *, report=quiet) -> None:
+    report("Верстаем PDF", "разбиваем текст на страницы")
     # Apple Silicon Homebrew is outside the default dynamic library search path.
     if sys.platform == "darwin" and Path("/opt/homebrew/lib/libpango-1.0.dylib").exists():
         os.environ.setdefault(
@@ -288,6 +298,8 @@ def write(issue: Issue, path: Path) -> None:
             return html.render(cache=cache)
 
         try:
-            _paginate(issue, render).write_pdf(path)
+            proof = _paginate(issue, render, report)
+            report("Записываем PDF", f"всего страниц — {len(proof.pages)}")
+            proof.write_pdf(path)
         except FatalURLFetchingError as error:
             raise ValueError(f"Missing print resource: {error}") from error

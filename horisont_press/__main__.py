@@ -12,12 +12,14 @@ from requests import RequestException
 from . import epub, pdf
 from .core import collect
 from .download import Cache
+from .progress import Progress
 
 WRITERS = {"epub": epub.write, "pdf": pdf.write}
 
 
-def build(url, cache, directory, formats, *, optimize_images=True):
-    issue = collect(url, cache, optimize_images=optimize_images)
+def build(url, cache, directory, formats, *, optimize_images=True, progress=None):
+    progress = progress or Progress()
+    issue = collect(url, cache, optimize_images=optimize_images, report=progress.report)
     print(
         f"{issue.title} · {sum(not a.back_matter for a in issue.articles)} articles · "
         f"{len(issue.assets)} unique images",
@@ -31,10 +33,11 @@ def build(url, cache, directory, formats, *, optimize_images=True):
         for fmt in formats:
             dst = directory / fmt / f"{base}.{fmt}"
             dst.parent.mkdir(parents=True, exist_ok=True)
-            WRITERS[fmt](issue, Path(stage) / dst.name)
+            WRITERS[fmt](issue, Path(stage) / dst.name, report=progress.report)
             paths.append(dst)
         for dst in paths:
             (Path(stage) / dst.name).replace(dst)
+    progress.finish()
     return paths
 
 

@@ -1,6 +1,6 @@
 """Single-process web front end for the offline issue builder."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from secrets import token_bytes
 from threading import Lock, Thread
@@ -19,6 +19,7 @@ from flask import (
     url_for,
 )
 
+from .progress import Progress
 from .web_source import ERROR_TTL, CachedHTTPError, issue_url
 
 
@@ -26,6 +27,7 @@ from .web_source import ERROR_TTL, CachedHTTPError, issue_url
 class Job:
     url: str
     generation: int
+    progress: Progress = field(default_factory=Progress)
     files: tuple[Path, ...] = ()
     expires_at: float = 0
 
@@ -51,7 +53,7 @@ def create_app(build_issue, cache):
         nonlocal active
         cache.begin_build()
         try:
-            files = tuple(build_issue(job.url, cache=cache))
+            files = tuple(build_issue(job.url, cache=cache, progress=job.progress))
             result = replace(job, files=files, expires_at=cache.expires_at)
         except CachedHTTPError as error:
             app.logger.warning("Failed to build %s: %s", job.url, error)

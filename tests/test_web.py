@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic, sleep
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 from lxml import html
 
@@ -102,11 +102,57 @@ class Web(unittest.TestCase):
                 self.assertTrue(response.cache_control.private)
                 self.assertTrue(response.cache_control.no_store)
 
+    @patch("horisont_press.progress.monotonic", return_value=100)
+    def test_status_tracks_items_between_log_entries_and_freezes_on_completion(self, clock):
+        updated = Event()
+        release = Event()
+        self.addCleanup(release.set)
+
+        def build(url, cache, progress):
+            for n in range(36):
+                clock.return_value = 100 + n
+                progress.report("Загружаем изображения", done=n, total=100)
+            updated.set()
+            release.wait(5)
+            progress.report("Верстаем PDF")
+            progress.finish()
+            return self.files
+
+        self.build.side_effect = build
+        with redirect_stderr(StringIO()) as log:
+            location = self.submit().location
+            self.assertTrue(updated.wait(5))
+            response = self.client.get(location)
+            self.assertEqual(response.status_code, 202)
+            page = html.fromstring(response.data)
+            self.assertIn("Загружаем изображения · 35 из 100", page.text_content())
+            self.assertIn("Прошло 35 с", page.text_content())
+            self.assertTrue(page.xpath('//progress[@value="35" and @max="100"]'))
+            self.assertTrue(page.xpath('//meta[@http-equiv="refresh" and @content="5"]'))
+            self.assertEqual(self.submit().location, location)
+            release.set()
+            self.assertIn("Время сборки — 35 с", self.result(location))
+        self.assertEqual(
+            log.getvalue().splitlines(),
+            [
+                "[0 с] Загружаем изображения · 0 из 100",
+                "[15 с] Загружаем изображения · 15 из 100",
+                "[30 с] Загружаем изображения · 30 из 100",
+                "[35 с] Верстаем PDF",
+                "[35 с] Номер готов",
+            ],
+        )
+        clock.return_value += 10
+        ready = self.result(location)
+        self.assertIn("Время сборки — 35 с", ready)
+        self.assertNotIn("<progress", ready)
+        self.build.assert_called_once()
+
     def test_share_one_active_build_and_serve_only_its_outputs(self):
         release = Event()
         self.addCleanup(release.set)
 
-        def build(url, cache):
+        def build(url, cache, progress):
             release.wait(5)
             return self.files
 
@@ -133,7 +179,7 @@ class Web(unittest.TestCase):
                 self.assertIn("attachment", download.headers["Content-Disposition"])
         self.assertEqual(self.client.get(location + "/html").status_code, 404)
         self.assertEqual(self.submit(URL.rstrip("/")).location, location)
-        self.build.assert_called_once_with(URL, cache=self.cache)
+        self.build.assert_called_once_with(URL, cache=self.cache, progress=ANY)
 
     @patch("horisont_press.web.monotonic", return_value=100)
     @patch("horisont_press.web.time", return_value=1000)
@@ -156,7 +202,7 @@ class Web(unittest.TestCase):
 
     @patch("horisont_press.web.monotonic", return_value=100)
     def test_cached_error_retries_at_the_original_expiry(self, clock):
-        def build(url, cache):
+        def build(url, cache, progress):
             cache.get(url)
             return self.files
 
@@ -181,7 +227,7 @@ class Web(unittest.TestCase):
 
     @patch("horisont_press.web.monotonic", return_value=100)
     def test_ready_files_expire_with_the_oldest_input(self, clock):
-        def build(url, cache):
+        def build(url, cache, progress):
             self.files[0].write_bytes(cache.get(url + "story/"))
             return self.files
 

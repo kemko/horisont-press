@@ -35,6 +35,12 @@ Run `.venv/bin/python -m horisont_press --web --cache tmp` and open
 every five seconds and offers downloads when the build finishes. Use `--host` and
 `--port` to change the listening address. The form has no authentication.
 
+The status page shows the current step and elapsed time. Downloads and image
+processing show completed items and totals. PDF layout shows the current task
+because the number of passes varies by issue. The finished page shows the total
+build time. Both the CLI and web server log each new stage to standard error.
+Within a stage, progress updates are logged at most once every 15 seconds.
+
 The home page always shows the form and clears the current selection in that
 browser session. A signed session cookie grants access to the status and files
 of the most recent submission. Tabs in the same session share this selection.

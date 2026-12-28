@@ -11,6 +11,7 @@ from lxml import html
 from . import issue_82, issue_86
 from .images import asset
 from .model import Article, Block, Issue, Run, page_key
+from .progress import quiet
 
 MONTHS = "январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь".split()
 HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -420,14 +421,18 @@ def group_blocks(blocks):
     return out
 
 
-def collect(url, cache, *, optimize_images=True):
+def collect(url, cache, *, optimize_images=True, report=quiet):
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("Expected a public HTTP(S) issue index URL")
     url = urlunsplit(parts._replace(path=parts.path.rstrip("/") + "/", query="", fragment=""))
+    report("Читаем оглавление")
     issue = parse_index(url, cache.get(url))
     correction = ISSUE_CORRECTIONS.get(issue.number)
-    pages = cache.many(a.url for a in issue.articles if not a.blocks)
+    pages = cache.many(
+        (a.url for a in issue.articles if not a.blocks),
+        on_progress=lambda n, total: report("Загружаем статьи", done=n, total=total),
+    )
     for a in issue.articles:
         if not a.blocks:
             parse_article(a, pages[a.url], correction=correction)
@@ -436,9 +441,14 @@ def collect(url, cache, *, optimize_images=True):
         for b in a.walk():
             for src in b.images:
                 images.setdefault(src, b.text or a.title)
-    for i, (src, data) in enumerate(cache.many(images).items()):
+    files = cache.many(
+        images, on_progress=lambda n, total: report("Загружаем изображения", done=n, total=total)
+    )
+    report("Обрабатываем изображения", total=len(files))
+    for i, (src, data) in enumerate(files.items()):
         try:
             issue.assets[src] = asset(data, i, images[src], optimize=optimize_images)
         except (OSError, ValueError) as exc:
             raise ValueError(f"Unreadable image at {src}") from exc
+        report("Обрабатываем изображения", done=i + 1, total=len(files))
     return issue
