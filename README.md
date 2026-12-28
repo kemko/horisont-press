@@ -91,6 +91,9 @@ To block merges on failed checks, protect `master` in the repository settings. R
 the GitHub Actions checks `Lint` and `Tests` and disallow bypasses. Leave `Publish Docker
 image` out of the required checks because it runs only after a push to `master`.
 
+Dependabot checks Python dependencies, GitHub Actions and the Docker base image weekly.
+It proposes updates through pull requests that run the same checks.
+
 Run the synthetic tests without network access.
 
 ```sh
