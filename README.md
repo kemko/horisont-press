@@ -169,6 +169,9 @@ These groups refer to the supplied issue 82 correction numbers. Check the result
 | 34–43 | Flow the house advert directly after the review. Keep listing borders, body copy and actual covers together, including deeply nested blocks. Omit invented author labels. |
 | 44–48 | Keep editorial introductions and translator credits styled. Keep asterisks with following text. Protect author names and place the subtitle before the summary. |
 
-## Type and content
+## License
+
+Horisont Press is licensed under the [MIT + No Capture License (MITNC-1.1)](LICENSE).
+See the [upstream license](https://github.com/the-shop/mitnc/tree/v1.1) for background.
 
 PT Serif and PT Sans by ParaType and the small Noto Sans SC fallback subset are bundled under the SIL Open Font License. See the license files in `horisont_press/fonts`. Original writing and artwork belong to their respective rights holders. The magazine content, source cache and generated editions are separate from the Python package.
