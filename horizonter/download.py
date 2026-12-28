@@ -14,7 +14,6 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 REQUEST_PAUSE = 0.1
-REQUEST_JITTER = 0.02
 BODY_TTL = 60 * 60
 
 
@@ -47,7 +46,7 @@ class Cache:
         try:
             return session.get(url, timeout=(12, 60), allow_redirects=allow_redirects)
         finally:
-            self.next_request = time.monotonic() + REQUEST_PAUSE + uniform(0, REQUEST_JITTER)
+            self.next_request = time.monotonic() + REQUEST_PAUSE + uniform(0, REQUEST_PAUSE)
 
     def _cache_path(self, url):
         return self.directory / sha256(url.encode()).hexdigest()
