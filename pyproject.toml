@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "horizonter"
+name = "horisont-press"
 version = "1.0.0"
 description = "Offline PDF and EPUB editions of Astra Nova’s Горизонт"
 readme = "README.md"
@@ -21,14 +21,15 @@ dependencies = [
 check = ["pymupdf>=1.24", "ruff>=0.11"]
 
 [project.scripts]
-horizonter = "horizonter.__main__:main"
+horisont-press = "horisont_press.__main__:main"
 
 [tool.setuptools]
-packages = ["horizonter", "horizonter.fonts"]
+packages = ["horisont_press", "horisont_press.fonts", "horisont_press.templates"]
 
 [tool.setuptools.package-data]
-"horizonter" = ["*.css", "templates/*.html"]
-"horizonter.fonts" = ["*.ttf","*-OFL.txt"]
+"horisont_press" = ["*.css"]
+"horisont_press.templates" = ["*.html"]
+"horisont_press.fonts" = ["*.ttf","*-OFL.txt"]
 
 [tool.ruff]
 line-length = 100

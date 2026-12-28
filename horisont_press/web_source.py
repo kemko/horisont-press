@@ -67,7 +67,7 @@ class WebCache(Cache):
         super().__init__(directory, offline=offline, workers=1)
         # No automatic retries, including on 429. The caller handles failed builds.
         self.session = requests.Session()
-        self.session.headers.update({"User-Agent": "Horizonter/1.0 (offline magazine reader)"})
+        self.session.headers.update({"User-Agent": "horisont-press/1.0 (offline magazine reader)"})
         self.begin_build()
 
     def begin_build(self):

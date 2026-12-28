@@ -30,7 +30,7 @@ class Cache:
     def _session(self):
         if not hasattr(self.local, "session"):
             s = self.local.session = requests.Session()
-            s.headers.update({"User-Agent": "Horizonter/1.0 (offline magazine reader)"})
+            s.headers.update({"User-Agent": "horisont-press/1.0 (offline magazine reader)"})
             retries = Retry(total=3, backoff_factor=1, status_forcelist=[429, 500, 502, 503, 504])
             for protocol in ("https://", "http://"):
                 s.mount(protocol, HTTPAdapter(max_retries=retries))

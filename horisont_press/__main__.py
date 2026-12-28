@@ -96,7 +96,7 @@ def main(argv=None):
         for path in build(args.url, cache, args.output, formats, optimize_images=optimize):
             print(path.resolve())
     except (ValueError, OSError, LxmlError, RequestException) as error:
-        print(f"horizonter: {error}", file=sys.stderr)
+        print(f"horisont-press: {error}", file=sys.stderr)
         return 1
     return 0
 

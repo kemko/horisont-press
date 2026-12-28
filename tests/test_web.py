@@ -7,9 +7,9 @@ from threading import Event
 from time import monotonic, sleep
 from unittest.mock import Mock, patch
 
-from horizonter.__main__ import main
-from horizonter.web import create_app
-from horizonter.web_source import WebCache
+from horisont_press.__main__ import main
+from horisont_press.web import create_app
+from horisont_press.web_source import WebCache
 
 URL = "https://astra-nova.org/issues/horisont/horisont-n-86/"
 
@@ -75,8 +75,8 @@ class Web(unittest.TestCase):
         self.assertEqual(self.submit(URL.rstrip("/")).location, location)
         self.build.assert_called_once_with(URL, cache=self.cache)
 
-    @patch("horizonter.web.monotonic", return_value=100)
-    @patch("horizonter.web.time", return_value=1000)
+    @patch("horisont_press.web.monotonic", return_value=100)
+    @patch("horisont_press.web.time", return_value=1000)
     def test_back_off_on_failures_and_allow_retry(self, wall_clock, clock):
         self.build.side_effect = [ValueError("private detail"), self.files]
         with self.assertLogs(self.app.logger, level="ERROR"):
@@ -94,7 +94,7 @@ class Web(unittest.TestCase):
         self.assertIn("Номер готов", self.result(self.submit().location))
         self.assertEqual(self.build.call_count, 2)
 
-    @patch("horizonter.web.monotonic", return_value=100)
+    @patch("horisont_press.web.monotonic", return_value=100)
     def test_cached_error_retries_at_the_original_expiry(self, clock):
         def build(url, cache):
             cache.get(url)
@@ -109,17 +109,17 @@ class Web(unittest.TestCase):
         self.assertIn("Повторить попытку", html)
         expiry = self.cache.expires_at
         clock.return_value += 59
-        with patch("horizonter.web.time", return_value=expiry - 1):
+        with patch("horisont_press.web.time", return_value=expiry - 1):
             self.submit()
             self.assertEqual(self.build.call_count, 1)
         with (
-            patch("horizonter.web.time", return_value=expiry),
-            patch("horizonter.web_source.time.time", return_value=expiry),
+            patch("horisont_press.web.time", return_value=expiry),
+            patch("horisont_press.web_source.time.time", return_value=expiry),
         ):
             self.assertIn("Номер готов", self.result(self.submit().location))
         self.assertEqual(self.cache.session.get.call_count, 2)
 
-    @patch("horizonter.web.monotonic", return_value=100)
+    @patch("horisont_press.web.monotonic", return_value=100)
     def test_ready_files_expire_with_the_oldest_input(self, clock):
         def build(url, cache):
             self.files[0].write_bytes(cache.get(url + "story/"))
@@ -131,8 +131,8 @@ class Web(unittest.TestCase):
         self.cache.session.get = Mock(return_value=Mock(status_code=200, content=b"corrected"))
         expiry = story.stat().st_mtime + 3600
         with (
-            patch("horizonter.web.time", return_value=expiry - 20),
-            patch("horizonter.web_source.time.time", return_value=expiry - 20),
+            patch("horisont_press.web.time", return_value=expiry - 20),
+            patch("horisont_press.web_source.time.time", return_value=expiry - 20),
         ):
             location = self.submit().location
             self.result(location)
@@ -141,8 +141,8 @@ class Web(unittest.TestCase):
             self.assertEqual(self.build.call_count, 1)
         clock.return_value += 20
         with (
-            patch("horizonter.web.time", return_value=expiry),
-            patch("horizonter.web_source.time.time", return_value=expiry),
+            patch("horisont_press.web.time", return_value=expiry),
+            patch("horisont_press.web_source.time.time", return_value=expiry),
         ):
             self.result(location)
             self.cache.session.get.assert_not_called()
@@ -160,7 +160,7 @@ class Web(unittest.TestCase):
                 main(["--web", option])
 
     @patch("waitress.serve")
-    @patch("horizonter.__main__.build")
+    @patch("horisont_press.__main__.build")
     def test_server_options(self, build, serve):
         with TemporaryDirectory() as tmp:
             build.return_value = self.files

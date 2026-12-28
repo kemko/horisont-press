@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from horizonter import pdf
-from horizonter.images import asset
-from horizonter.model import Article, Block, Issue, Run
+from horisont_press import pdf
+from horisont_press.images import asset
+from horisont_press.model import Article, Block, Issue, Run
 
 
 @unittest.skipUnless(find_spec("pymupdf"), "install the check extra to inspect rendered pages")
