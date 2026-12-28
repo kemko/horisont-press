@@ -27,6 +27,20 @@ The example writes `output/epub/horizont-86.epub` and `output/pdf/horizont-86.pd
 
 The command stages all requested outputs before replacing existing files. Use `--refresh` if a cached response is stale or malformed. External references, purchase links and videos remain clickable web links. The editions can be read without fetching any assets.
 
+## Docker
+
+Build the image locally and mount a writable directory for both the cache and the editions.
+
+```sh
+docker build -t horizonter .
+mkdir -p data
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data:/data" horizonter \
+  https://astra-nova.org/issues/horisont/horisont-n-86/
+```
+
+The image includes Pango, the bundled fonts and `jpegtran`. It accepts the same arguments as
+the CLI and writes to `data/.cache` and `data/output` on the host.
+
 ## Image quality
 
 Both formats use lossless image optimization by default. The cache always retains the original downloads. The shared image processor removes redundant EXIF and Photoshop JPEG thumbnails, preserves credits and ICC profiles, and recompresses PNGs. A smaller encoding is accepted only if the decoded pixels, dimensions and color information match the input. This also applies to the cover. No resizing or JPEG quality setting is involved.

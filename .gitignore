@@ -6,5 +6,6 @@ __pycache__/
 build/
 dist/
 output/
+/data/
 tmp/
 .index*.html

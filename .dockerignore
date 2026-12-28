@@ -1,0 +1,5 @@
+*
+!README.md
+!pyproject.toml
+!horizonter/
+horizonter/**/__pycache__/
