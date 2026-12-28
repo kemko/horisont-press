@@ -42,6 +42,15 @@ every five seconds and offers downloads when the build finishes. Use `--host` an
 - In web mode `--cache` defaults to `tmp/` in the working directory. All downloaded
   HTML and images stay on disk across restarts. Use `--offline --cache .cache` to
   reuse the CLI cache without making network requests. Web mode rejects `--refresh`.
+- The web cache stores redirects and non-transient HTTP errors (including 403,
+  404 and 410) in separate `.http` files. Redirects may only lead to another
+  HTTPS URL on `astra-nova.org`. Each hop uses the same cache and rate limit.
+  A 304 reuses an existing body. Without a body it is recorded as an error.
+  These records persist until cleared. To retry a stale error or redirect,
+  remove its `.http` record from the cache (the filename is the SHA-256 hash
+  of the normalized URL) or start with a fresh cache directory.
+- Network failures, HTTP 408, 425, 429, 5xx and errors with `Retry-After`
+  are transient and do not create persistent entries.
 - Run one server process. Linked resources may use any path on the same HTTPS
   origin. The server makes at most one request per second without automatic retries.
   One build runs at a time, with at least ten seconds between starts. Repeated

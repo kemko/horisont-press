@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 from horizonter.__main__ import main
 from horizonter.web import create_app
+from horizonter.web_source import CachedHTTPError
 
 URL = "https://astra-nova.org/issues/horisont/horisont-n-86/"
 
@@ -88,6 +89,14 @@ class Web(unittest.TestCase):
         clock.return_value += 300
         self.assertIn("Номер готов", self.result(self.submit().location))
         self.assertEqual(self.build.call_count, 2)
+
+    def test_cached_error_does_not_suggest_a_timed_retry(self):
+        self.build.side_effect = CachedHTTPError("private detail")
+        with self.assertLogs(self.app.logger, level="ERROR"):
+            html = self.result(self.submit().location)
+        self.assertIn("сохранён в кэше", html)
+        self.assertNotIn("через пять минут", html)
+        self.assertNotIn("private detail", html)
 
     def test_web_rejects_refresh_or_positional_url(self):
         for option in ("--refresh", URL):

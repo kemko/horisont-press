@@ -30,25 +30,28 @@ class Cache:
                 s.mount(protocol, HTTPAdapter(max_retries=retries))
         return self.local.session
 
+    def _cache_path(self, url):
+        return self.directory / sha256(url.encode()).hexdigest()
+
+    def _store(self, dest, content):
+        with NamedTemporaryFile(dir=self.directory, delete=False) as f:
+            f.write(content)
+        Path(f.name).replace(dest)
+
     def get(self, url):
         if urlsplit(url).scheme not in ("http", "https"):
             raise ValueError(f"Unsupported URL: {url}")
-        dest = self.directory / sha256(url.encode()).hexdigest()
+        dest = self._cache_path(url)
         if dest.exists() and not self.refresh:
             return dest.read_bytes()
         if self.offline:
             raise FileNotFoundError(f"Missing from offline cache: {url}")
-        response = self._fetch(url)
+        response = self._session().get(url, timeout=(12, 60))
         response.raise_for_status()
         if not response.content:
             raise ValueError(f"Empty response for {url}")
-        with NamedTemporaryFile(dir=self.directory, delete=False) as f:
-            f.write(response.content)
-        Path(f.name).replace(dest)
+        self._store(dest, response.content)
         return response.content
-
-    def _fetch(self, url):
-        return self._session().get(url, timeout=(12, 60))
 
     def many(self, urls):
         urls = list(dict.fromkeys(urls))

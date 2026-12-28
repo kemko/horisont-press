@@ -4,7 +4,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from urllib.parse import unquote
 
-from horizonter.web_source import WebCache, issue_url
+import requests
+
+from horizonter.download import Cache
+from horizonter.web_source import CachedHTTPError, WebCache, issue_url
 
 BASE = "https://astra-nova.org/issues/horisont/"
 URL = BASE + "horisont-n-86/"
@@ -85,13 +88,102 @@ class SourceCache(unittest.TestCase):
             with self.assertRaises(ValueError):
                 issue_url(url)
 
-    def test_reject_unexpected_resources_and_redirects(self):
+    def test_reject_unexpected_origins(self):
         for url in ("https://other.org/file", "http://astra-nova.org/other", URL + "../"):
             with self.assertRaises(ValueError):
                 self.cache.get(url)
         self.cache.session.get.assert_not_called()
-        self.cache.session.get.return_value.status_code = 302
-        with self.assertRaises(ValueError):
-            self.cache.many([URL, URL + "story/"])
-        self.cache.session.get.assert_called_once_with(URL, timeout=(12, 60), allow_redirects=False)
-        self.assertEqual(list(self.directory.iterdir()), [])
+
+    @patch("horizonter.web_source.time.sleep")
+    def test_persistent_errors_never_become_page_bodies(self, sleep):
+        for status in (204, 301, 304, 400, 403, 404, 410, 451):
+            with self.subTest(status=status):
+                url = URL + str(status)
+                self.cache.session.get.return_value = Mock(
+                    status_code=status, headers={}, content=b"error page"
+                )
+                with self.assertRaisesRegex(CachedHTTPError, str(status)):
+                    self.cache.get(url)
+                for cache in (self.cache, WebCache(self.directory, offline=True)):
+                    with self.assertRaisesRegex(CachedHTTPError, str(status)):
+                        cache.get(url + "?ref=123")
+                with self.assertRaises(FileNotFoundError):
+                    Cache(self.directory, offline=True).get(url)
+                self.cache.session.get.assert_called_once_with(
+                    url, timeout=(12, 60), allow_redirects=False
+                )
+                self.cache.session.get.reset_mock()
+
+    def test_304_never_replaces_a_cached_body(self):
+        def not_modified(*args, **kwargs):
+            # A CLI download completes while the server waits for the response.
+            self.cache._cache_path(URL).write_bytes(b"existing")
+            return Mock(status_code=304, headers={}, content=b"")
+
+        self.cache.session.get.side_effect = not_modified
+        self.assertEqual(self.cache.get(URL), b"existing")
+        self.assertEqual(WebCache(self.directory, offline=True).get(URL), b"existing")
+
+    @patch("horizonter.web_source.time.sleep")
+    def test_redirects_replay_offline_and_share_the_destination(self, sleep):
+        target = "https://astra-nova.org/Images/Cover.jpg"
+        get = self.cache.session.get
+        get.side_effect = [
+            Mock(status_code=301, headers={"Location": "/Images/old"}),
+            Mock(status_code=302, headers={"Location": "Cover.jpg?ref=2#top"}),
+            Mock(status_code=200, content=b"cover"),
+        ]
+        self.assertEqual(self.cache.get(URL), b"cover")
+        self.assertEqual(self.cache.get(target), b"cover")
+        self.assertEqual(WebCache(self.directory, offline=True).get(URL), b"cover")
+        self.assertEqual(
+            [c.args[0] for c in get.call_args_list],
+            [URL, "https://astra-nova.org/Images/old", target],
+        )
+        self.assertEqual(sleep.call_count, 2)
+        self.assertTrue(all(c.kwargs["allow_redirects"] is False for c in get.call_args_list))
+
+    @patch("horizonter.web_source.time.sleep")
+    def test_external_and_circular_redirects_are_cached_but_not_followed(self, sleep):
+        locations = ("//other.org/file", "http://astra-nova.org/file", "?loop")
+        for i, location in enumerate(locations):
+            with self.subTest(location=location):
+                get = self.cache.session.get
+                get.return_value = Mock(status_code=307, headers={"Location": location})
+                url = URL + str(i)
+                for cache in (self.cache, WebCache(self.directory, offline=True)):
+                    with self.assertRaises(CachedHTTPError):
+                        cache.get(url)
+                get.assert_called_once_with(url, timeout=(12, 60), allow_redirects=False)
+                get.reset_mock()
+
+    @patch("horizonter.web_source.time.sleep")
+    def test_network_failures_are_not_cached(self, sleep):
+        self.cache.session.get.side_effect = [
+            requests.Timeout(),
+            Mock(status_code=200, content=b"ok"),
+        ]
+        with self.assertRaises(requests.Timeout):
+            self.cache.get(URL)
+        self.assertEqual(self.cache.get(URL), b"ok")
+
+    @patch("horizonter.web_source.time.sleep")
+    def test_transient_failure_retries_only_the_destination(self, sleep):
+        for status in (408, 425, 429, 500, 502, 503, 504, 413):
+            with self.subTest(status=status):
+                url = URL + str(status)
+                get = self.cache.session.get
+                get.side_effect = [
+                    Mock(status_code=308, headers={"Location": url + "/new"}),
+                    Mock(
+                        status_code=status, headers={"Retry-After": "60"} if status == 413 else {}
+                    ),
+                    Mock(status_code=200, content=b"ok"),
+                ]
+                with self.assertRaises(requests.HTTPError):
+                    self.cache.get(url)
+                self.assertEqual(self.cache.get(url), b"ok")
+                self.assertEqual(
+                    [c.args[0] for c in get.call_args_list], [url, url + "/new", url + "/new"]
+                )
+                get.reset_mock()

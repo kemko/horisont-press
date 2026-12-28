@@ -1,8 +1,9 @@
 """Astra Nova URLs and the single worker's throttled download cache."""
 
+import json
 import re
 import time
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 import requests
 
@@ -46,6 +47,10 @@ def resource_url(url):
     return ORIGIN + re.sub(r"%[0-9A-F]{2}", lambda m: m[0].lower(), path)
 
 
+class CachedHTTPError(requests.HTTPError):
+    """A stored response cannot provide the requested resource."""
+
+
 class WebCache(Cache):
     """Used by one build at a time. Only misses consume the request budget."""
 
@@ -57,13 +62,54 @@ class WebCache(Cache):
         self.next_request = 0.0
 
     def get(self, url):
-        return super().get(resource_url(url))
+        url = resource_url(url)
+        visited = set()
+        while url not in visited and len(visited) < 10:
+            visited.add(url)
+            result = self._lookup(url)
+            if isinstance(result, bytes):
+                return result
+            status, location = result
+            if status not in (301, 302, 303, 307, 308) or not location:
+                raise CachedHTTPError(f"HTTP {status} without usable content for {url}")
+            try:
+                url = resource_url(urljoin(url, location))
+            except ValueError as exc:
+                raise CachedHTTPError(f"Invalid redirect for {url}") from exc
+        raise CachedHTTPError(f"Redirect loop or too many redirects for {url}")
+
+    def _lookup(self, url: str) -> bytes | tuple[int, str | None]:
+        dest = self._cache_path(url)
+        if dest.is_file():
+            return dest.read_bytes()
+
+        # Keep status records separate from raw CLI bodies. A redirect is
+        # reusable even if its destination temporarily fails.
+        record = dest.with_suffix(".http")
+        if record.is_file():
+            status, location = json.loads(record.read_bytes())
+            return status, location
+        if self.offline:
+            raise FileNotFoundError(f"Missing from offline cache: {url}")
+
+        response = self._fetch(url)
+        status = response.status_code
+        if 200 <= status < 300 and status not in (204, 205):
+            if not response.content:
+                raise ValueError(f"Empty response for {url}")
+            self._store(dest, response.content)
+            return response.content
+        if status >= 500 or status in (408, 425, 429) or "Retry-After" in response.headers:
+            raise requests.HTTPError(f"HTTP {status} for {url}", response=response)
+        # A 304 never replaces a body written while this request was in flight.
+        if status == 304 and dest.is_file():
+            return dest.read_bytes()
+        location = response.headers.get("Location")
+        self._store(record, json.dumps([status, location]).encode())
+        return status, location
 
     def _fetch(self, url):
         if (delay := self.next_request - time.monotonic()) > 0:
             time.sleep(delay)
         self.next_request = time.monotonic() + 1
-        response = self.session.get(url, timeout=(12, 60), allow_redirects=False)
-        if 300 <= response.status_code < 400:
-            raise ValueError("Unexpected redirect")
-        return response
+        return self.session.get(url, timeout=(12, 60), allow_redirects=False)

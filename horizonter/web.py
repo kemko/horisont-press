@@ -8,7 +8,7 @@ from urllib.parse import unquote
 
 from flask import Flask, abort, redirect, render_template, request, send_file, url_for
 
-from .web_source import issue_url
+from .web_source import CachedHTTPError, issue_url
 
 
 @dataclass(frozen=True)
@@ -16,6 +16,7 @@ class Job:
     url: str
     files: tuple[Path, ...] = ()
     retry_at: float = 0
+    cached_error: bool = False
 
 
 def create_app(build_issue):
@@ -30,9 +31,11 @@ def create_app(build_issue):
         nonlocal active
         try:
             result = Job(url, tuple(build_issue(url)))
-        except Exception:
+        except Exception as error:
             app.logger.exception("Failed to build %s", url)
-            result = Job(url, retry_at=monotonic() + 300)
+            result = Job(
+                url, retry_at=monotonic() + 300, cached_error=isinstance(error, CachedHTTPError)
+            )
         with lock:
             jobs[slug] = result
             active = None
