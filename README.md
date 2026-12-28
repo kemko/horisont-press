@@ -29,6 +29,10 @@ The command stages all requested outputs before replacing existing files. Use `-
 
 ## Docker
 
+After a successful push build on `master`, pull `ghcr.io/kemko/horizonter:latest` with
+`docker pull ghcr.io/kemko/horizonter:latest`. Use that image name in place of `horizonter`
+in the run command below. Private packages require a Docker login to `ghcr.io`.
+
 Build the image locally and mount a writable directory for both the cache and the editions.
 
 ```sh
@@ -77,6 +81,15 @@ For articles that spill onto 20% or less of a final page or end with a linked ba
 The parser targets Astra Nova’s WordPress issue structure with a numbered month, a cumulative issue number, a year and a «Содержание» heading. Major template changes, new writing systems or unusually large indivisible inserts may require adjustments. The program reports unrecognized source structures, source mismatches and missing local resources. The paper design uses the supplied issue 82 as a reference. It repaginates from the web edition.
 
 ## Checks
+
+GitHub Actions runs `Lint` (Ruff checks and formatting) and `Tests` (the offline suite on
+Python 3.12) on pull requests and pushes to `master`. Each push builds the tip of the
+branch after both checks pass. The workflow runs the CLI and conversion tests inside
+the image before publishing `latest`. Pull requests have read-only permissions.
+
+To block merges on failed checks, protect `master` in the repository settings. Require
+the GitHub Actions checks `Lint` and `Tests` and disallow bypasses. Leave `Publish Docker
+image` out of the required checks because it runs only after a push to `master`.
 
 Run the synthetic tests without network access.
 
