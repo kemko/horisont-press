@@ -77,9 +77,20 @@ class Cache:
             self._store(dest, response.content)
         return response.content
 
-    def many(self, urls):
+    def many(self, urls, *, on_progress=None):
         urls = list(dict.fromkeys(urls))
+
+        def read(results):
+            files = {}
+            if on_progress and urls:
+                on_progress(0, len(urls))
+            for url, data in zip(urls, results, strict=True):
+                files[url] = data
+                if on_progress:
+                    on_progress(len(files), len(urls))
+            return files
+
         if self.workers == 1:
-            return {url: self.get(url) for url in urls}
+            return read(map(self.get, urls))
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
-            return dict(zip(urls, pool.map(self.get, urls), strict=True))
+            return read(pool.map(self.get, urls))

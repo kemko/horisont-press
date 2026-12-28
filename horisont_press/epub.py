@@ -8,6 +8,7 @@ from xml.sax.saxutils import escape, quoteattr
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from .markup import Markup
+from .progress import quiet
 
 FONTS = Path(__file__).with_name("fonts")
 CONTAINER = """<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
@@ -23,7 +24,8 @@ def xhtml(title, body, cls=""):
     )
 
 
-def write(issue, path):
+def write(issue, path, *, report=quiet):
+    report("Собираем EPUB")
     names = [f"story-{i:02}.xhtml" for i in range(1, len(issue.articles) + 1)]
     markup = Markup(issue, names, "nav.xhtml")
     toc = f'<p class="rubric">{escape(issue.title)}</p><nav epub:type="toc"><h1>Содержание</h1>'

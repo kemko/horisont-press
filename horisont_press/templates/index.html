@@ -21,6 +21,8 @@
     a { color: inherit; overflow-wrap: anywhere }
     [role=alert] { color: #972a1a }
     p { margin: .6rem 0 1.4rem }
+    progress { display: block; width: 100%; height: .6rem; accent-color: #a3311e }
+    .timing { color: #465c67; font-size: .95rem; font-variant-numeric: tabular-nums }
   </style>
 </head>
 <body>
@@ -29,7 +31,12 @@
   {% if job %}
     {% if pending %}
       <h2>Собираем номер…</h2>
-      <p>Это может занять несколько минут. Страница обновится автоматически.</p>
+      {% set status = job.progress.status %}
+      <p role="status" id="stage">{{ status.message }}</p>
+      {% if status.total %}
+        <progress aria-labelledby="stage" value="{{ status.done }}" max="{{ status.total }}"></progress>
+      {% endif %}
+      <p class="timing">Прошло {{ job.progress.elapsed }} с. Страница обновляется каждые 5 секунд.</p>
     {% elif not job.files %}
       <p role="alert">Не удалось собрать номер. Проверьте ссылку.
         {% if remaining %}Повторить попытку можно через {{ remaining|round(0, 'ceil')|int }} с.
@@ -37,6 +44,9 @@
       </p>
     {% else %}
       <h2>Номер готов</h2>
+      {% if job.progress.duration is not none %}
+        <p class="timing">Время сборки — {{ job.progress.duration }} с</p>
+      {% endif %}
       {% for path in job.files %}
         {% set fmt = path.suffix[1:] %}
         <a class="download" href="{{ url_for('download', slug=slug, fmt=fmt) }}">Скачать {{ fmt|upper }}</a>

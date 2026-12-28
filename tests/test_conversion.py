@@ -1,5 +1,6 @@
 import unittest
-from io import BytesIO
+from contextlib import redirect_stderr
+from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_STORED, ZipFile
@@ -22,7 +23,9 @@ def page(content):
     <div class="sharedaddy">Share</div><div id="respond">Comment</div></div></article>""".encode()
 
 
-class Example:
+class Example(Cache):
+    workers = 1
+
     def __init__(self):
         self.pages = {
             URL: page("""<figure><img src="/cover.jpg" data-orig-file="/wrong.jpg">
@@ -57,9 +60,6 @@ class Example:
 
     def get(self, url):
         return self.pages[url]
-
-    def many(self, urls):
-        return {u: self.pages[u] for u in urls}
 
 
 class Conversion(unittest.TestCase):
@@ -107,9 +107,47 @@ class Conversion(unittest.TestCase):
         )
         self.assertEqual(self.books.blocks[1].children[0].text, "Второе описание")
 
+    def test_progress_counts_completed_items_and_stops_on_failure(self):
+        events = []
+
+        def report(stage, *, done=0, total=0):
+            events.append((stage, done, total))
+
+        source = Example()
+        del source.pages["https://example.org/b.jpg"]
+        with self.assertRaises(KeyError):
+            collect(URL, source, report=report)
+        self.assertEqual(
+            events,
+            [
+                ("Читаем оглавление", 0, 0),
+                ("Загружаем статьи", 0, 2),
+                ("Загружаем статьи", 1, 2),
+                ("Загружаем статьи", 2, 2),
+                ("Загружаем изображения", 0, 5),
+                ("Загружаем изображения", 1, 5),
+                ("Загружаем изображения", 2, 5),
+            ],
+        )
+
     def test_reading_files(self):
         with TemporaryDirectory() as dest:
-            epub, pdf = build(URL, Example(), Path(dest), ["epub", "pdf"])
+            with redirect_stderr(StringIO()) as log:
+                epub, pdf = build(URL, Example(), Path(dest), ["epub", "pdf"])
+            stages = [line.split("] ")[1].split(" · ")[0] for line in log.getvalue().splitlines()]
+            self.assertEqual(
+                stages,
+                [
+                    "Читаем оглавление",
+                    "Загружаем статьи",
+                    "Загружаем изображения",
+                    "Обрабатываем изображения",
+                    "Собираем EPUB",
+                    "Верстаем PDF",
+                    "Записываем PDF",
+                    "Номер готов",
+                ],
+            )
             self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
             with ZipFile(epub) as z:
                 self.assertEqual(z.namelist()[0], "mimetype")
