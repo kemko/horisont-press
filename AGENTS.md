@@ -43,4 +43,6 @@ Use `unittest` and name test methods `test_*` in `tests/test_*.py`. Add a focuse
 
 ## Pull Requests
 
+Before merging a PR into `master`, verify that GitHub Actions reports both `Lint` and `Tests` as successful for the current PR head. If either check is missing, pending, skipped, cancelled or failed, leave the PR open. Recheck after any new commits.
+
 In pull requests, describe the behavior change, link related issues, and list checks run. For layout changes, include before-and-after screenshots labeled by issue and article so reviewers can compare across page breaks.
