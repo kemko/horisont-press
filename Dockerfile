@@ -7,7 +7,7 @@ RUN apt-get update \
     && useradd --create-home --home-dir /data horisont-press
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE ./
 COPY horisont_press/ horisont_press/
 RUN python -m pip install --no-cache-dir .
 

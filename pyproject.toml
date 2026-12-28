@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "horisont-press"
 version = "1.0.0"
 description = "Offline PDF and EPUB editions of Astra Nova’s Горизонт"
 readme = "README.md"
+license = "LicenseRef-MITNC-1.1"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
   "Flask>=3.1,<4",
