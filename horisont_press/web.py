@@ -6,7 +6,7 @@ from threading import Lock, Thread
 from time import monotonic, time
 from urllib.parse import unquote
 
-from flask import Flask, abort, redirect, render_template, request, send_file, url_for
+from flask import Flask, Response, abort, redirect, render_template, request, send_file, url_for
 
 from .web_source import ERROR_TTL, CachedHTTPError, issue_url
 
@@ -41,6 +41,15 @@ def create_app(build_issue, cache):
         with lock:
             jobs[slug] = result
             active = None
+
+    @app.after_request
+    def prevent_indexing(response):
+        response.headers["X-Robots-Tag"] = "noindex"
+        return response
+
+    @app.get("/robots.txt")
+    def robots():
+        return Response("User-agent: *\nDisallow: /\n", mimetype="text/plain")
 
     @app.get("/")
     def index():

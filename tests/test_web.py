@@ -7,6 +7,8 @@ from threading import Event
 from time import monotonic, sleep
 from unittest.mock import Mock, patch
 
+from lxml import html
+
 from horisont_press.__main__ import main
 from horisont_press.web import create_app
 from horisont_press.web_source import WebCache
@@ -39,6 +41,18 @@ class Web(unittest.TestCase):
             sleep(0.01)
         self.fail("Build did not finish")
 
+    def test_pages_request_no_indexing(self):
+        for response in (self.client.get("/"), self.submit("invalid")):
+            self.assertEqual(response.headers["X-Robots-Tag"], "noindex")
+            page = html.fromstring(response.data)
+            self.assertEqual(page.xpath('/html/head/meta[@name="robots"]/@content'), ["noindex"])
+
+    def test_robots_txt_disallows_all_crawling(self):
+        response = self.client.get("/robots.txt")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "text/plain")
+        self.assertEqual(response.get_data(as_text=True), "User-agent: *\nDisallow: /\n")
+
     def test_form_and_rejected_input(self):
         self.assertIn('name="url"', self.client.get("/").get_data(as_text=True))
         self.assertEqual(self.client.get("/?url=" + URL).status_code, 200)
@@ -70,6 +84,7 @@ class Web(unittest.TestCase):
             self.assertIn(link, html)
             with self.client.get(link) as download:
                 self.assertEqual(download.data, path.read_bytes())
+                self.assertEqual(download.headers["X-Robots-Tag"], "noindex")
                 self.assertIn("attachment", download.headers["Content-Disposition"])
         self.assertEqual(self.client.get(location + "/html").status_code, 404)
         self.assertEqual(self.submit(URL.rstrip("/")).location, location)
