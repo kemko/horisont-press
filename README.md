@@ -35,6 +35,10 @@ Run `.venv/bin/python -m horisont_press --web --cache tmp` and open
 every five seconds and offers downloads when the build finishes. Use `--host` and
 `--port` to change the listening address. The form has no authentication.
 
+- All responses, including PDF and EPUB downloads, carry `X-Robots-Tag: noindex`.
+  The form and status pages also include a `noindex` robots meta tag.
+  `/robots.txt` disallows crawling the entire site. Crawlers that respect this
+  rule may never see `noindex`, so known URLs can still appear in search results.
 - Only HTTPS issue indexes under `astra-nova.org/issues/horisont/` are accepted,
   including the older `n015` style and the Cyrillic slugs for issues 59 and 60.
   Queries and fragments are dropped. Repeated slashes, case, percent escapes and
