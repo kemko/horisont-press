@@ -43,8 +43,8 @@ every five seconds and offers downloads when the build finishes. Use `--host` an
   HTML and images stay on disk across restarts. Use `--offline --cache .cache` to
   reuse the CLI cache without making network requests. Web mode rejects `--refresh`.
 - Linked resources and redirect targets may use any path on the same HTTPS
-  origin. The server downloads one resource at a time, waits at least 0.1 seconds
-  between downloads and never retries automatically. Cache hits skip the wait.
+  origin. The server downloads one resource at a time and never retries automatically.
+  After each download it picks a random pause of 100–120 ms. Cache hits skip the wait.
 - Run one server process. One build runs at a time, with at least ten seconds
   between starts. Repeated submissions share a running build. Other submissions
   receive HTTP 429 while busy.
@@ -100,7 +100,7 @@ Use `--no-optimize-images` to pass compatible JPEGs and PNGs to the exporters un
 
 ## Implementation
 
-- `download.py` retrieves HTML and images sequentially by default, with a 0.1-second pause between downloads, timeouts and persistent caching. The CLI also retries transient failures. Python callers can opt into parallel downloads with `Cache(directory, workers=4)` to skip the pause.
+- `download.py` retrieves HTML and images sequentially by default, with a random 100–120 ms pause between downloads, timeouts and persistent caching. The CLI also retries transient failures. Python callers can opt into parallel downloads with `Cache(directory, workers=4)` to skip the pause.
 - `core.py` reads the WordPress article body and contents headings. It removes site controls and scripts, follows the issue’s child links, and compares the collected text and image sequence against the source. It prefers displayed image paths because WordPress attachment metadata can point to older covers.
 - `images.py` prepares the shared assets and verifies each candidate against the decoded source.
 - `model.py` defines the shared issue, articles, blocks, styled runs and images. Use `collect(url, Cache(directory))` from `horizonter.core` with `Cache` from `horizonter.download`. Both exporters accept `write(issue, path)`.

@@ -4,6 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
+from random import uniform
 from tempfile import NamedTemporaryFile
 from threading import local
 from urllib.parse import urlsplit
@@ -13,6 +14,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 REQUEST_PAUSE = 0.1
+REQUEST_JITTER = 0.02
 BODY_TTL = 60 * 60
 
 
@@ -45,7 +47,7 @@ class Cache:
         try:
             return session.get(url, timeout=(12, 60), allow_redirects=allow_redirects)
         finally:
-            self.next_request = time.monotonic() + REQUEST_PAUSE
+            self.next_request = time.monotonic() + REQUEST_PAUSE + uniform(0, REQUEST_JITTER)
 
     def _cache_path(self, url):
         return self.directory / sha256(url.encode()).hexdigest()

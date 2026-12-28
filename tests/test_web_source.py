@@ -62,13 +62,16 @@ class SourceCache(unittest.TestCase):
 
     @patch("horizonter.download.time.sleep")
     @patch("horizonter.download.time.monotonic", return_value=100)
-    def test_persist_every_resource_and_throttle_only_misses(self, clock, sleep):
+    @patch("horizonter.download.uniform", side_effect=[0, 0.02, 0.01])
+    def test_persist_every_resource_and_throttle_only_misses(self, jitter, clock, sleep):
         image = "https://astra-nova.org/wp-content/uploads/A.jpg"
         urls = [URL, URL + "story/", image]
         self.cache.many([*urls, URL + "story//?ref=1", image + "?w=100"])
         self.assertEqual([c.args[0] for c in self.cache.session.get.call_args_list], urls)
         self.assertEqual(sleep.call_count, 2)
-        self.assertAlmostEqual(sleep.call_args.args[0], 0.1)
+        self.assertAlmostEqual(sleep.call_args_list[0].args[0], 0.1)
+        self.assertAlmostEqual(sleep.call_args_list[1].args[0], 0.12)
+        self.assertEqual([c.args for c in jitter.call_args_list], [(0, 0.02)] * 3)
         offline = WebCache(self.directory, offline=True)
         self.assertEqual(offline.many(urls), dict.fromkeys(urls, b"page"))
         with self.assertRaises(FileNotFoundError):
@@ -76,7 +79,8 @@ class SourceCache(unittest.TestCase):
 
     @patch("horizonter.download.time.sleep")
     @patch("horizonter.download.time.monotonic")
-    def test_pause_starts_when_a_slow_request_finishes(self, clock, sleep):
+    @patch("horizonter.download.uniform", return_value=0.01)
+    def test_pause_starts_when_a_slow_request_finishes(self, jitter, clock, sleep):
         for cache in (Cache(self.directory), self.cache):
             with (
                 self.subTest(cache=type(cache).__name__),
@@ -90,7 +94,7 @@ class SourceCache(unittest.TestCase):
                 cache.get(url + "/next")
                 cache.get(url + "/last")
                 sleep.assert_called_once()
-                self.assertAlmostEqual(sleep.call_args.args[0], 0.06)
+                self.assertAlmostEqual(sleep.call_args.args[0], 0.07)
                 sleep.reset_mock()
 
     @patch("horizonter.download.time.sleep")
