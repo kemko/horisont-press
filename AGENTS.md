@@ -34,8 +34,13 @@ Use `unittest` and name test methods `test_*` in `tests/test_*.py`. Add a focuse
 - Run `python -m unittest discover -s tests -v` for offline synthetic tests.
 - For full regression checks, build both formats for issues 82 and 86 using the URL pattern above. Run `HORIZONTER_PROOF=1 python -m unittest discover -s tests -v`. Inspect differences before changing expected counts.
 
-## Commits and Pull Requests
+## Commits and Completion
 
-Commit each completed logical code change separately, together with its tests and related documentation. Use a short, imperative subject such as `Keep paired illustrations with their caption`.
+1. Run `git status --short --untracked-files=all` before starting. Identify any existing work and keep it separate from your changes.
+2. As soon as each logical change is complete and checked, commit it separately with its tests and related documentation. This applies to code, configuration, workflows, documentation and repository instructions. Use a short, imperative subject such as `Keep paired illustrations with their caption`.
+3. After the last check and commit, run `git status --porcelain=v1 --untracked-files=all`. The output must be empty before reporting completion. Resolve every staged, unstaged or untracked file from the task. Remove only your own temporary files. If unrelated work prevents a clean tree, preserve it and report the affected paths.
+4. Check publication separately with `git status --short --branch`. A clean working tree can still have unpublished commits. When the task requires publication, verify the remote branch and the GitHub Actions result. Report any unpublished commits or blocked checks explicitly.
+
+## Pull Requests
 
 In pull requests, describe the behavior change, link related issues, and list checks run. For layout changes, include before-and-after screenshots labeled by issue and article so reviewers can compare across page breaks.
