@@ -126,6 +126,21 @@ Use `--no-optimize-images` to pass compatible JPEGs and PNGs to the exporters un
 - `pdf.py` assembles one HTML document with the cover, masthead, contents and articles. WeasyPrint reads only local resources. `print.css` controls A4 page margins, running headers, the link back to the contents, and the two-column flow. Each article begins on a new page. The contents use CSS `target-counter` for page numbers, including when the contents run to multiple pages.
 - `fonts.css` declares the typefaces used by both editions. To change the print design, edit `print.css`. To change how a source structure is interpreted, edit `core.py` and its parser tests.
 
+Both editions use a small Noto Sans SC subset for characters missing from PT Serif and PT Sans.
+If WeasyPrint reports a `.notdef` glyph, check the printed page. System fonts can hide a
+missing character on a development machine. To extend the subset, download
+[`NotoSansSC[wght].ttf`](https://github.com/google/fonts/tree/main/ofl/notosanssc) as
+`NotoSansSC.ttf`, append the new characters to the text below and update the coverage test
+in `tests/test_conversion.py`.
+
+```sh
+mkdir -p build
+.venv/bin/python -m fontTools.subset NotoSansSC.ttf \
+  --text=' ―′龍城市已建成' --output-file=build/subset.ttf
+.venv/bin/python -m fontTools.varLib.instancer build/subset.ttf wght=400 \
+  --update-name-table --output horisont_press/fonts/fallback.ttf
+```
+
 The print document sets `lang="ru"` and uses WeasyPrint’s automatic hyphenation with the Russian Pyphen dictionary. Words of five letters or more can break with at least two letters on either side. The stylesheet leaves nearly full lines alone and requires a four-letter suffix when hyphenating the final word of a prose paragraph. Only printed URLs get arbitrary wrapping opportunities. A bibliography within an article uses smaller type. An article that opens with a list of links keeps the body type and justification.
 
 The parser applies issue-specific fixes from `ISSUE_CORRECTIONS` in `core.py` before checking the text and image order. For a new issue, register an `issue_N.py` function there using the number printed in the index. Match the article and the affected text, as in `issue_86.py`. Keep general WordPress parsing in `core.py`.
