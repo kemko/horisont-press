@@ -5,9 +5,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_STORED, ZipFile
 
+from fontTools.ttLib import TTFont
 from lxml import etree
 from PIL import Image
 
+from horisont_press import epub, pdf
 from horisont_press.__main__ import build
 from horisont_press.core import collect, parse_article
 from horisont_press.download import Cache
@@ -161,6 +163,21 @@ class Conversion(unittest.TestCase):
                 self.assertIn("<strong>", html)
                 self.assertIn('class="pair"', html)
                 self.assertIn('href="story-01.xhtml"', z.read("EPUB/nav.xhtml").decode())
+
+    def test_bundled_fallback_covers_issue_85(self):
+        text = "城市已建成"
+        parse_article(self.story, page(f"<p>{text}</p>"))
+        with TemporaryDirectory() as dest:
+            with self.assertNoLogs("weasyprint", level="WARNING"):
+                pdf.write(self.issue, Path(dest) / "proof.pdf")
+            path = Path(dest) / "proof.epub"
+            epub.write(self.issue, path)
+            with ZipFile(path) as book:
+                self.assertIn(text, book.read("EPUB/story-01.xhtml").decode())
+                # System fonts can mask missing glyphs in the PDF on developer machines.
+                with TTFont(BytesIO(book.read("EPUB/fonts/fallback.ttf"))) as font:
+                    for char in "―′龍" + text:
+                        self.assertIn(ord(char), font.getBestCmap(), char)
 
     def test_verse_can_end_inside_a_paragraph(self):
         parse_article(self.story, page("<p><em>Строка<br>Вторая</em><br>— продолжение.</p>"))
